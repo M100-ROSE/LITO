@@ -89,3 +89,7 @@ Abra o navegador em **http://localhost:8080**.
 | Tudo escuro/sem cena | Recarregue a página com `Ctrl + F5`. |
 
 Bom voo! 🚁🧡
+
+---
+
+Quer pilotar um drone de verdade? O firmware do ESP32 (BLE → 4 motores) está em [`firmware/README.md`](firmware/README.md), com pinagem, protocolo e avisos de segurança.

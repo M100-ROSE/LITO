@@ -95,9 +95,27 @@ LITO/
 ├── js/drone.js         # física do voo, câmera perseguidora e cena em Canvas 2D
 ├── js/audio.js         # som do motor sintetizado (WebAudio)
 ├── js/main.js          # integração câmera/mouse/teclado, HUD e loop principal
+├── firmware/
+│   ├── README.md       # pinagem, protocolo BLE, testes e avisos de segurança
+│   └── LITO_ESP32/
+│       └── LITO_ESP32.ino   # firmware ESP32 (BLE → 4 motores)
 ├── README.md
 └── COMO-USAR.md
 ```
+
+---
+
+## 🛰️ Firmware ESP32 (drone real)
+
+O app calcula `roll`, `pitch` e `vertical` (−1…+1). O firmware em `firmware/LITO_ESP32/LITO_ESP32.ino` recebe esses valores por **Bluetooth LE** e faz a mixagem para **4 motores** (ESCs 50 Hz 1000–2000 µs ou motores brushed com MOSFET).
+
+- Nome BLE: `LITO-DRONE` · serviço `6c69746f-0001-…` · RX write `…-0002-…` · TX notify `…-0003-…`.
+- Comandos: `ARM`, `DISARM`, `STOP` e `"<roll>,<pitch>,<vertical>"` (ex.: `0.35,0,-0.2`).
+- Segurança: failsafe em 400 ms (corta motores), desarme automático em 1,5 s sem pacotes, desarme ao desconectar, trava de acelerador no armamento.
+- **Padrão de bancada:** `MOTOR_TEST_MODE 1` limita a saída a 30%. Teste **sem hélices**.
+- ⚠️ Sem PID/IMU o quadricóptero não se estabiliza. Para voo real, use um flight controller e os canais RC PWM (instruções no fim do `.ino`).
+
+Pinagem, protocolo completo, teste pelo Monitor Serial e um exemplo de Web Bluetooth estão em [`firmware/README.md`](firmware/README.md).
 
 ---
 
