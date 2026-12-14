@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="LITO — drone controlado pela mão. Uma homenagem a Lito Sousa, do canal Aviões e Músicas." />
+  <meta name="theme-color" content="#070b12" />
+  <title>LITO — Drone controlado pela mão</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cg fill='none' stroke='%23ff7a1a' stroke-width='2.4' stroke-linecap='round'%3E%3Cpath d='M8 8l16 16M24 8L8 24'/%3E%3Ccircle cx='6' cy='6' r='4'/%3E%3Ccircle cx='26' cy='6' r='4'/%3E%3Ccircle cx='6' cy='26' r='4'/%3E%3Ccircle cx='26' cy='26' r='4'/%3E%3C/g%3E%3Ccircle cx='16' cy='16' r='3.4' fill='%2338d0ff'/%3E%3C/svg%3E" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@300;400;500;600&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="bg-glow" aria-hidden="true"></div>
+
+  <div class="app">
+    <header class="topbar">
+      <a class="logo" href="#" aria-label="LITO">
+        <svg viewBox="0 0 40 40" width="34" height="34" aria-hidden="true">
+          <g fill="none" stroke="#ff7a1a" stroke-width="2.6" stroke-linecap="round">
+            <path d="M10 10l20 20M30 10L10 30" />
+            <circle cx="8" cy="8" r="4.6" /><circle cx="32" cy="8" r="4.6" />
+            <circle cx="8" cy="32" r="4.6" /><circle cx="32" cy="32" r="4.6" />
+          </g>
+          <circle cx="20" cy="20" r="4" fill="#38d0ff" />
+        </svg>
+        <span>LITO</span>
+      </a>
+      <p class="tagline">Drone controlado pela mão · homenagem a <strong>Lito Sousa</strong> — <em>Aviões e Músicas</em></p>
+      <div class="top-actions">
+        <button id="btn-sound" class="icon-btn" type="button" aria-pressed="true" title="Ligar/desligar som">Som: ligado</button>
+      </div>
+    </header>
+
+    <main class="layout">
+      <!-- CENA DE VOO -->
+      <section class="stage" id="stage" aria-label="Cena de voo do drone">
+        <canvas id="scene"></canvas>
+
+        <div class="hud hud-top" aria-live="off">
+          <div class="hud-item"><span class="hud-label">Altitude</span><span class="hud-value"><b id="hud-alt">0,0</b> <small>m</small></span></div>
+          <div class="hud-item"><span class="hud-label">Vel. horizontal</span><span class="hud-value"><b id="hud-speed">0</b> <small>km/h</small></span></div>
+          <div class="hud-item"><span class="hud-label">Vel. vertical</span><span class="hud-value"><b id="hud-vs">0,0</b> <small>m/s</small></span></div>
+          <div class="hud-item"><span class="hud-label">Bateria</span><span class="hud-value"><b id="hud-bat">100</b> <small>%</small></span></div>
+        </div>
+
+        <div id="status-chip" class="chip" data-state="solo">EM SOLO</div>
+
+        <div class="throttle" aria-hidden="true">
+          <div class="throttle-track"><div class="throttle-fill" id="throttle-fill"></div><div class="throttle-hover"></div></div>
+          <span class="throttle-label">Acelerador</span>
+        </div>
+
+        <div class="mode-badge" id="mode-badge" data-mode="idle">Aguardando piloto</div>
+
+        <div class="stage-hint" id="stage-hint">
+          <strong>Pilote com a mão.</strong>
+          <span>Ative a câmera e use os gestos indicados — ou toque em <em>Pilotar no mouse</em>.</span>
+        </div>
+
+        <div id="toast" class="toast" role="status" aria-live="polite"></div>
+      </section>
+
+      <!-- PAINEL LATERAL -->
+      <aside class="side">
+        <div class="card cam-card">
+          <div class="cam-wrap">
+            <video id="video" playsinline muted></video>
+            <canvas id="cam-canvas"></canvas>
+            <div id="cam-placeholder" class="cam-placeholder">
+              <svg viewBox="0 0 64 64" width="46" height="46" aria-hidden="true">
+                <path d="M22 42V24a3 3 0 016 0v8m0-10a3 3 0 016 0v10m0-8a3 3 0 016 0v9m0-5a3 3 0 016 0v12c0 8-6 12-12 12s-10-4-13-10l-5-8a3 3 0 015-3l3 4" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+              <span id="cam-placeholder-text">Câmera desligada</span>
+            </div>
+          </div>
+          <div class="btn-row">
+            <button id="btn-camera" class="btn primary" type="button">Ativar câmera</button>
+            <button id="btn-mouse" class="btn" type="button">Pilotar no mouse</button>
+          </div>
+          <p class="cam-note" id="cam-note">A imagem é processada no seu próprio navegador — nada é enviado para servidores.</p>
+        </div>
+
+        <div class="card guide-card">
+          <h2>Como pilotar</h2>
+          <ul class="guide">
+            <li>
+              <span class="g-ico" aria-hidden="true">✋</span>
+              <div><b>Mão aberta / fechada</b><small>Pinça do polegar com o indicador = acelerador. Fechada desce, aberta sobe, meio aberta paira.</small></div>
+            </li>
+            <li>
+              <span class="g-ico" aria-hidden="true">↔</span>
+              <div><b>Mão para os lados</b><small>Movimenta a mão para a esquerda ou direita para o drone acompanhar.</small></div>
+            </li>
+            <li>
+              <span class="g-ico" aria-hidden="true">↻</span>
+              <div><b>Inclinação da mão</b><small>Gire a mão como um volante: para um lado vai para frente, para o outro recua.</small></div>
+            </li>
+            <li>
+              <span class="g-ico" aria-hidden="true">⌨</span>
+              <div><b>Teclado (sempre disponível)</b><small><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> ou setas direcionam · <kbd>Espaço</kbd> sobe · <kbd>Shift</kbd> desce · <kbd>R</kbd> reinicia.</small></div>
+            </li>
+          </ul>
+        </div>
+
+        <div class="card opts-card">
+          <label class="opt"><input type="checkbox" id="chk-invert" /> <span>Inverter inclinação (frente/trás)</span></label>
+          <button id="btn-reset" class="btn ghost" type="button">Reiniciar voo</button>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="foot">
+      <span>LITO · feito em homenagem a <strong>Lito Sousa</strong>, do canal <em>Aviões e Músicas</em> — que ensina tanta gente a olhar para cima.</span>
+      <span class="foot-meta">Visão computacional: MediaPipe Hands · Simulação em Canvas 2D</span>
+    </footer>
+  </div>
+
+  <script src="js/audio.js"></script>
+  <script src="js/hands.js"></script>
+  <script src="js/drone.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

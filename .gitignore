@@ -1,0 +1,13 @@
+# sistema / editores
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
+
+# logs
+*.log
+
+# dependências / build (o projeto é estático, mas por garantia)
+node_modules/
+dist/
