@@ -151,7 +151,7 @@ const timer = setInterval(() => send('0,0,0.30'), 50);  // sobe devagar (linha v
 
 > `requestDevice` exige um gesto do usuário. Se o console reclamar, coloque o trecho dentro do `onclick` de um botão na página.
 
-O próximo passo natural do projeto é um botão **“Conectar ao drone real”** no app que abra essa conexão e envie `roll,pitch,vertical` a cada quadro (o app já calcula esses três valores).
+O app já tem esse botão: **“Conectar ao drone real”**, com status e **Armar/Desarmar motores**. O firmware abaixo é o que roda no ESP32; o trecho de console serve para testes isolados.
 
 ---
 

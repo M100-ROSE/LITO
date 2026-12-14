@@ -83,6 +83,14 @@
             <button id="btn-mouse" class="btn" type="button">Pilotar no mouse</button>
           </div>
           <p class="cam-note" id="cam-note">A imagem é processada no seu próprio navegador — nada é enviado para servidores.</p>
+          <div class="ble-box">
+            <button id="btn-ble" class="btn ghost" type="button" title="Requer Chrome/Edge e a página em localhost ou https">Conectar ao drone real</button>
+            <div class="ble-row" id="ble-row" data-state="off">
+              <span class="ble-dot" aria-hidden="true"></span>
+              <span id="ble-status">Drone Bluetooth desconectado</span>
+            </div>
+            <button id="btn-arm" class="btn ghost danger" type="button" hidden>Armar motores</button>
+          </div>
         </div>
 
         <div class="card guide-card">

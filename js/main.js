@@ -24,6 +24,10 @@
     btnMouse: $('btn-mouse'),
     btnReset: $('btn-reset'),
     btnSound: $('btn-sound'),
+    btnBle: $('btn-ble'),
+    btnArm: $('btn-arm'),
+    bleRow: $('ble-row'),
+    bleStatus: $('ble-status'),
     hudAlt: $('hud-alt'),
     hudSpeed: $('hud-speed'),
     hudVs: $('hud-vs'),
@@ -41,6 +45,12 @@
 
   const CONTROL_KEYS = ['KeyW', 'KeyA', 'KeyS', 'KeyD', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space', 'ShiftLeft', 'ShiftRight'];
 
+  // Drone real via Web Bluetooth (igual ao firmware ESP32)
+  const BLE_SERVICE = '6c69746f-0001-4000-8000-00805f9b34fb';
+  const BLE_RX = '6c69746f-0002-4000-8000-00805f9b34fb';
+  const BLE_TX = '6c69746f-0003-4000-8000-00805f9b34fb';
+  const BLE_SEND_MS = 40;   // ~25 Hz
+
   const state = {
     mode: 'idle',            // 'idle' | 'camera' | 'mouse'
     stream: null,
@@ -57,6 +67,18 @@
     ctrl: { roll: 0, pitch: 0, vertical: 0 },
     mouse: { x: 0.5, y: 0.5, inside: false, left: false, right: false },
     keys: new Set(),
+    // drone real (BLE)
+    ble: {
+      device: null,
+      rx: null,
+      tx: null,
+      connected: false,
+      armed: false,
+      busy: false,
+      arming: false,
+      lastSend: 0
+    },
+    wasLanding: false,
     // diversos
     lastFrame: performance.now(),
     hudAcc: 0,
@@ -84,6 +106,196 @@
     if (hide === state.hintHidden) return;
     state.hintHidden = hide;
     els.stageHint.classList.toggle('is-hidden', hide);
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* drone real (Web Bluetooth)                                          */
+  /* ------------------------------------------------------------------ */
+  function bleSupported() {
+    return !!(navigator.bluetooth && navigator.bluetooth.requestDevice);
+  }
+
+  function bleSend(text) {
+    const rx = state.ble.rx;
+    if (!state.ble.connected || !rx) return Promise.resolve();
+    try {
+      const data = new TextEncoder().encode(text);
+      const p = rx.writeValueWithoutResponse
+        ? rx.writeValueWithoutResponse(data)
+        : rx.writeValue(data);
+      return p && typeof p.catch === 'function' ? p.catch(function () {}) : Promise.resolve();
+    } catch (e) {
+      return Promise.resolve();
+    }
+  }
+
+  function updateBleUi() {
+    const b = state.ble;
+    const supported = bleSupported();
+
+    els.btnBle.disabled = !supported || b.busy;
+    els.btnBle.textContent = b.busy
+      ? 'Conectando…'
+      : b.connected
+        ? 'Desconectar drone'
+        : 'Conectar ao drone real';
+
+    els.bleRow.dataset.state = b.armed ? 'armed' : b.connected ? 'connected' : 'off';
+    els.bleStatus.textContent = !supported
+      ? 'Web Bluetooth indisponível neste navegador'
+      : b.busy
+        ? 'Conectando ao drone…'
+        : b.connected
+          ? (b.armed ? 'Drone conectado · ARMADO' : 'Drone conectado · desarmado')
+          : 'Drone Bluetooth desconectado';
+
+    els.btnArm.hidden = !b.connected;
+    els.btnArm.textContent = b.armed ? 'Desarmar motores' : 'Armar motores';
+    els.btnArm.classList.toggle('danger', !b.armed);
+  }
+
+  function resetBleState() {
+    const b = state.ble;
+    b.device = null;
+    b.rx = null;
+    b.tx = null;
+    b.connected = false;
+    b.armed = false;
+    b.lastSend = 0;
+    updateBleUi();
+  }
+
+  function onBleDisconnected() {
+    const was = state.ble.connected;
+    resetBleState();
+    if (was) toast('Drone Bluetooth desconectado — motores cortados.', 3600);
+  }
+
+  async function bleConnect() {
+    const b = state.ble;
+    if (b.busy) return;
+
+    if (b.connected) {
+      await bleDisarm('desconectar');
+      try {
+        if (b.device && b.device.gatt) b.device.gatt.disconnect();
+      } catch (e) {}
+      b.device = null;
+      b.rx = null;
+      b.tx = null;
+      b.connected = false;
+      b.armed = false;
+      updateBleUi();
+      toast('Drone desconectado.', 2200);
+      return;
+    }
+
+    if (!bleSupported()) {
+      toast('Este navegador não tem Web Bluetooth. Use Chrome ou Edge em localhost ou https.', 5200);
+      return;
+    }
+
+    b.busy = true;
+    updateBleUi();
+    audio.resume();
+
+    try {
+      const device = await navigator.bluetooth.requestDevice({
+        filters: [{ namePrefix: 'LITO' }],
+        optionalServices: [BLE_SERVICE]
+      });
+
+      device.addEventListener('gattserverdisconnected', onBleDisconnected);
+
+      const server = await device.gatt.connect();
+      const service = await server.getPrimaryService(BLE_SERVICE);
+      const rx = await service.getCharacteristic(BLE_RX);
+
+      b.device = device;
+      b.rx = rx;
+      b.connected = true;
+      b.armed = false;
+
+      // notificações de estado (opcional)
+      try {
+        const tx = await service.getCharacteristic(BLE_TX);
+        b.tx = tx;
+        tx.addEventListener('characteristicvaluechanged', function (ev) {
+          const text = new TextDecoder().decode(ev.target.value);
+          const m = /ARMED=(\d)/.exec(text);
+          if (m) {
+            const armedNow = m[1] === '1';
+            if (armedNow !== state.ble.armed) {
+              state.ble.armed = armedNow;
+              updateBleUi();
+            }
+          }
+        });
+        await tx.startNotifications();
+      } catch (e) {
+        // sem notificações: segue funcionando
+      }
+
+      // mantém o link vivo e os motores parados até armar
+      await bleSend('STOP\n');
+
+      toast('Drone conectado! Motores desarmados — use "Armar motores" com as hélices livres.', 5400);
+    } catch (err) {
+      console.warn('[LITO] BLE:', err);
+      const name = err && err.name;
+      if (name === 'NotFoundError') {
+        toast('Nenhum drone LITO-DRONE encontrado (ou a seleção foi cancelada).', 4200);
+      } else {
+        toast('Falha ao conectar: ' + (err && err.message ? err.message : String(err)), 4800);
+      }
+      resetBleState();
+    } finally {
+      b.busy = false;
+      updateBleUi();
+    }
+  }
+
+  async function bleArm() {
+    const b = state.ble;
+    if (!b.connected) return;
+
+    if (b.armed) {
+      await bleDisarm('comando');
+      return;
+    }
+
+    const ok = window.confirm(
+      'Armar os motores do drone real?\n\nConfirme: hélices longe de pessoas e o modelo preso (ou livre para decolar).'
+    );
+    if (!ok) return;
+
+    // pausa o envio contínuo e garante comandos neutros antes do ARM
+    b.arming = true;
+    try {
+      await bleSend('0.00,0.00,0.00\n');
+      await bleSend('STOP\n');
+      await new Promise(function (resolve) { setTimeout(resolve, 120); });
+      await bleSend('ARM\n');
+    } finally {
+      b.arming = false;
+      b.lastSend = performance.now();
+    }
+
+    b.armed = true;   // confirmação otimista (o TX do firmware também atualiza)
+    updateBleUi();
+    toast('ARM enviado. O acelerador só destrava no gesto de subida.', 4200);
+  }
+
+  async function bleDisarm(reason) {
+    await bleSend('DISARM\n');
+    state.ble.armed = false;
+    updateBleUi();
+
+    if (reason === 'mãos fora de vista') {
+      toast('Mãos fora de vista — drone real desarmado por segurança.', 3800);
+    } else if (reason === 'aba oculta') {
+      toast('Aba em segundo plano — drone real desarmado por segurança.', 3800);
+    }
   }
 
   function updateModeUi() {
@@ -121,6 +333,7 @@
 
     state.hudSig = '';
     updateHud();
+    updateBleUi();
   }
 
   /* ------------------------------------------------------------------ */
@@ -395,6 +608,11 @@
       }
     }
 
+    if (landing && !state.wasLanding && state.ble.connected && state.ble.armed) {
+      bleDisarm('mãos fora de vista');
+    }
+    state.wasLanding = landing;
+
     drone.landing = landing;
     drone.setInput(state.ctrl.roll, state.ctrl.pitch, state.ctrl.vertical);
     drone.update(dt);
@@ -404,6 +622,14 @@
     audio.update(drone.throttle, drone.vy, drone.y > 0.5);
 
     els.throttleFill.style.height = (clamp(0.5 + 0.5 * state.ctrl.vertical, 0, 1) * 100).toFixed(1) + '%';
+
+    // envia os comandos para o drone real (~25 Hz)
+    const b = state.ble;
+    if (b.connected && !b.arming && !b.busy && now - b.lastSend >= BLE_SEND_MS) {
+      b.lastSend = now;
+      const c = state.ctrl;
+      bleSend(c.roll.toFixed(2) + ',' + c.pitch.toFixed(2) + ',' + c.vertical.toFixed(2) + '\n');
+    }
 
     state.hudAcc += dt;
     if (state.hudAcc >= 0.08) {
@@ -449,6 +675,14 @@
     els.btnSound.setAttribute('aria-pressed', String(audio.enabled));
     els.btnSound.textContent = audio.enabled ? 'Som: ligado' : 'Som: desligado';
     if (audio.enabled) audio.resume();
+  });
+
+  els.btnBle.addEventListener('click', function () {
+    bleConnect();
+  });
+
+  els.btnArm.addEventListener('click', function () {
+    bleArm();
   });
 
   // mouse / toque sobre a cena
@@ -513,6 +747,20 @@
 
   document.addEventListener('visibilitychange', function () {
     state.lastFrame = performance.now();
+    if (document.hidden && state.ble.connected && state.ble.armed) {
+      bleDisarm('aba oculta');
+    }
+  });
+
+  // ao sair da página, tenta cortar os motores
+  window.addEventListener('beforeunload', function () {
+    const rx = state.ble.rx;
+    if (!state.ble.connected || !rx) return;
+    try {
+      const data = new TextEncoder().encode('DISARM\n');
+      if (rx.writeValueWithoutResponse) rx.writeValueWithoutResponse(data);
+      else rx.writeValue(data);
+    } catch (e) {}
   });
 
   window.addEventListener('resize', function () {

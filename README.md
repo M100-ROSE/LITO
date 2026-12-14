@@ -41,6 +41,7 @@ Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 - 🎛️ **Barra de comando vertical** (sobe/desce/paira) e **badge de comando** na cena.
 - 🔊 **Som do motor** por WebAudio (sem arquivos de áudio), com botão para ligar/desligar.
 - 🖱️ **Modo mouse** (automático se a câmera falhar) e **teclado** sempre disponível.
+- 🔗 **Drone real por Bluetooth (BLE)**: conecta ao ESP32, envia `roll,pitch,vertical` a ~25 Hz, arma/desarma os motores e mostra o estado do firmware.
 - 📱 Layout **responsivo**, com suporte a toque no palco.
 
 ---
@@ -116,6 +117,8 @@ O app calcula `roll`, `pitch` e `vertical` (−1…+1). O firmware em `firmware/
 - ⚠️ Sem PID/IMU o quadricóptero não se estabiliza. Para voo real, use um flight controller e os canais RC PWM (instruções no fim do `.ino`).
 
 Pinagem, protocolo completo, teste pelo Monitor Serial e um exemplo de Web Bluetooth estão em [`firmware/README.md`](firmware/README.md).
+
+O próprio app já tem o botão **“Conectar ao drone real”**: ele pareia com o `LITO-DRONE`, envia os comandos continuamente e permite **armar/desarmar** os motores. Ao perder as mãos da câmera (pouso automático) ou trocar de aba, o app envia `DISARM` por segurança.
 
 ---
 

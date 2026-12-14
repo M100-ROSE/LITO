@@ -77,7 +77,26 @@ Abra o navegador em **http://localhost:8080**.
 4. Se o drone for para o lado “errado”, confira se a **sua mão esquerda** está aparecendo à esquerda na tela (a imagem é espelhada).
 5. Use **Reiniciar voo** para recarregar a bateria e voltar ao ponto de decolagem.
 
-## 7. Problemas comuns
+## 7. Conectar a um drone real (ESP32)
+
+Requisitos: firmware gravado ([`firmware/README.md`](firmware/README.md)), **Chrome ou Edge** e a página em `http://localhost` ou `https` — Web Bluetooth não funciona em `file://`.
+
+1. Ligue o ESP32. O LED pisca devagar, anunciando o BLE `LITO-DRONE`.
+2. Clique em **Conectar ao drone real** e escolha o `LITO-DRONE` na janela do navegador.
+3. O status fica **“Drone conectado · desarmado”**. Confira que as hélices estão longe de pessoas.
+4. Clique em **Armar motores** e confirme.
+5. Pilote com as mãos, mouse ou teclado — o app envia `roll,pitch,vertical` ~25 vezes por segundo.
+6. Para parar: **Desarmar motores** ou **Desconectar drone**.
+
+Segurança automática:
+
+- Sem pacotes por 0,4 s o firmware corta os motores; em 1,5 s desarma sozinho.
+- Se as mãos somem da câmera (pouso automático) ou você troca de aba, o app envia `DISARM`.
+- O app **não** monitora a bateria real do drone.
+
+> O firmware começa em **modo bancada** (saída a 30%, teste sem hélices) e é uma mixagem de empuxo: sem PID/IMU o quadricóptero não se estabiliza. Para voo real, use um flight controller.
+
+## 8. Problemas comuns
 
 | Sintoma | Solução |
 | --- | --- |
@@ -86,6 +105,9 @@ Abra o navegador em **http://localhost:8080**.
 | Gesto não reconhecido | Mostre a mão inteira, com a palma virada para a câmera, e melhore a luz. |
 | O drone não sobe | Verifique se as duas mãos estão no gesto de indicador dobrado e se a esquerda está claramente acima da direita. |
 | Sem som | Clique em qualquer lugar da página primeiro (política de áudio dos navegadores). |
+| Botão “Conectar ao drone real” desabilitado | Use Chrome/Edge, em `http://localhost` ou `https`, com Bluetooth ligado. |
+| Drone real desarmou sozinho | O app envia `DISARM` quando as mãos somem ou a aba fica oculta; no firmware, 1,5 s sem pacotes também desarma. Rearme. |
+| `LITO-DRONE` não aparece na janela | Confira se o firmware subiu, se outro celular/PC está conectado e se o LED está piscando devagar. |
 | Tudo escuro/sem cena | Recarregue a página com `Ctrl + F5`. |
 
 Bom voo! 🚁🧡
