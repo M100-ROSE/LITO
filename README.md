@@ -1,47 +1,64 @@
-# LITO — drone controlado pela mão ✋🛩️
+# LITO — drone controlado por gestos com as duas mãos ✋✋🛩️
 
 > **Homenagem a Lito Sousa**, do canal [**Aviões e Músicas**](https://www.youtube.com/@AvioesEMusicas) — que há anos ensina tanta gente a olhar para cima e entender o que voa.
 
-**LITO** é um drone de brinquedo que você pilota com a **mão**, usando a webcam e visão computacional (MediaPipe Hands). O voo acontece em uma cena 3D simulada em Canvas 2D, com HUD de telemetria, bateria, som sintetizado dos motores e um modo alternativo para **mouse** e **teclado** — assim todo mundo consegue voar, mesmo sem câmera.
+**LITO** é um drone de brinquedo pilotado com **as duas mãos**, usando a webcam e visão computacional (MediaPipe Hands). Cada combinação de gestos vira um comando de voo. O voo acontece em uma cena 3D simulada em Canvas 2D, com HUD de telemetria, bateria, som sintetizado dos motores e modos alternativos para **mouse** e **teclado** — assim todo mundo consegue voar, mesmo sem câmera.
 
 Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 
 ---
 
+## 🖐️ Gestos (duas mãos)
+
+| Mão esquerda | Mão direita | Comando |
+| --- | --- | --- |
+| Aberta ✋ | Aberta ✋ | **Frente** ▲ |
+| Fechada ✊ | Fechada ✊ | **Trás** ▼ |
+| Aberta ✋ | Fechada ✊ | **Esquerda** ◀ |
+| Fechada ✊ | Aberta ✋ | **Direita** ▶ |
+| Indicador + polegar dobrados (3 dedos em pé) | Idem, **mais alto** que a direita | **Sobe** ↑ |
+| Indicador + polegar dobrados (3 dedos em pé) | Idem, **mais baixo** que a direita | **Desce** ↓ |
+
+**Velocidades**
+- **Frente/trás e lados**: quanto mais **alto** as mãos estiverem na tela, mais rápido o drone vai (mãos na base da imagem = lento).
+- **Subida/descida**: quanto **maior a distância** entre as duas mãos, mais rápido sobe ou desce.
+
+**Regras de segurança**
+- Sem um gesto válido, ou com apenas uma mão na câmera, o drone **paira** no lugar.
+- Se as duas mãos saírem de vista por mais de ~1,2 s, o drone **pousa sozinho**.
+- A bateria, quando acaba, também força o pouso.
+
+---
+
 ## ✨ Funcionalidades
 
-- 🖐️ **Controle por gestos** com rastreamento dos 21 pontos da mão (MediaPipe HandLandmarker):
-  - **Pinça polegar + indicador** → acelerador (fechada desce, aberta sobe, meio aberta paira);
-  - **Mão para os lados** → rolagem (esquerda/direita);
-  - **Inclinação da mão** → frente/trás (com opção de inverter).
-- 🎥 **Overlay ao vivo** na câmera: esqueleto da mão, pinça destacada e etiqueta do acelerador.
+- 🤲 **Duas mãos rastreadas** de uma vez (21 pontos por mão, MediaPipe HandLandmarker).
+- 🧠 **Classificação de gestos** (aberta / fechada / indicador dobrado) e combinação em comandos.
+- 🎥 **Overlay ao vivo** na câmera: esqueletos coloridos (laranja = esquerda, ciano = direita), etiqueta do gesto de cada mão, linha de distância e o comando atual com a intensidade.
 - 🚁 **Drone desenhado em vetor** com hélices girando, LEDs, banking, sombra no chão e o nome LITO no corpo.
-- 🌄 **Cena de voo procedural**: céu com pôr do sol, montanhas, grade de chão em perspectiva, pista de pouso, faróis de navegação e nuvens.
-- 📊 **Telemetria**: altitude, velocidade horizontal, velocidade vertical, bateria e estado do voo (EM SOLO, DECOLANDO, PAIRANDO, DESCIDA…).
-- 🔋 **Bateria com pouso automático** e aviso de bateria baixa.
-- 🛟 **Pouso seguro**: se a mão sumir da câmera por mais de ~0,4 s, o drone desce e pousa sozinho.
-- 🔊 **Som do motor** gerado por WebAudio (sem arquivos de áudio), com botão para ligar/desligar.
+- 🌄 **Cena de voo procedural**: céu com pôr do sol, montanhas, grade em perspectiva, pista de pouso, faróis e nuvens.
+- 📊 **Telemetria**: altitude, velocidade horizontal, velocidade vertical, bateria e estado (EM SOLO, DECOLANDO, PAIRANDO…).
+- 🎛️ **Barra de comando vertical** (sobe/desce/paira) e **badge de comando** na cena.
+- 🔊 **Som do motor** por WebAudio (sem arquivos de áudio), com botão para ligar/desligar.
 - 🖱️ **Modo mouse** (automático se a câmera falhar) e **teclado** sempre disponível.
 - 📱 Layout **responsivo**, com suporte a toque no palco.
 
 ---
 
-## 🎮 Como pilotar
+## 🎮 Controles alternativos
 
 | Entrada | Ação |
 | --- | --- |
-| Pinça polegar + indicador (fechada) | Desce / pousa |
-| Pinça meio aberta | Paira |
-| Pinça aberta (mão aberta) | Sobe |
-| Mão para a esquerda / direita | Vai para a esquerda / direita |
-| Girar a mão (como um volante) | Frente / trás |
-| `W` `A` `S` `D` ou setas | Direção |
-| `Espaço` | Sobe |
-| `Shift` | Desce |
+| Mouse — eixo X | Esquerda / direita |
+| Mouse — eixo Y | Sobe / desce (centro = paira) |
+| Mouse — botão esquerdo | Frente |
+| Mouse — botão direito | Trás |
+| `W` `A` `S` `D` ou setas | Frente / esquerda / trás / direita |
+| `Espaço` (segurar) | Sobe |
+| `Shift` (segurar) | Desce |
 | `R` | Reinicia o voo |
-| Mouse (modo mouse) | Eixo X = direção, eixo Y = acelerador |
 
-Dica: o vídeo é **espelhado** (como um espelho), então mover a mão para a sua direita move o drone para a direita na tela.
+O vídeo é **espelhado** (como um espelho), então a mão que aparece à esquerda na tela é a sua mão esquerda.
 
 ---
 
@@ -72,14 +89,12 @@ Funciona para o modo mouse/teclado. Para a **câmera**, alguns navegadores bloqu
 
 ```
 LITO/
-├── index.html          # estrutura da página
-├── css/
-│   └── style.css       # tema escuro, HUD, painel e responsividade
-├── js/
-│   ├── audio.js        # som sintetizado do drone (WebAudio)
-│   ├── hands.js        # MediaPipe HandLandmarker + gestos + overlay
-│   ├── drone.js        # física, câmera, projeção e renderização da cena
-│   └── main.js         # integração: câmera, mouse, teclado, HUD e loop
+├── index.html          # página: palco de voo, HUD, painel da câmera, guia de gestos
+├── css/style.css       # tema escuro (laranja/ciano), HUD e responsividade
+├── js/hands.js         # MediaPipe (2 mãos), classificação de gestos e overlay
+├── js/drone.js         # física do voo, câmera perseguidora e cena em Canvas 2D
+├── js/audio.js         # som do motor sintetizado (WebAudio)
+├── js/main.js          # integração câmera/mouse/teclado, HUD e loop principal
 ├── README.md
 └── COMO-USAR.md
 ```
@@ -88,14 +103,18 @@ LITO/
 
 ## 🧠 Como funciona (resumo)
 
-1. **`hands.js`** carrega o `HandLandmarker` do MediaPipe via CDN e, a cada quadro do vídeo, devolve 21 pontos normalizados da mão.
-2. Os gestos são derivados da geometria:
-   - `openness` = distância polegar–indicador dividida pelo tamanho da mão (0 = pinça fechada, 1 = aberta);
-   - `palm.x` → rolagem;
-   - ângulo do vetor entre os nós do indicador e do mindinho → inclinação (frente/trás).
-3. **`main.js`** suaviza os sinais, aplica zonas mortas e prioriza o teclado quando alguma tecla de voo está pressionada.
-4. **`drone.js`** simula o movimento (acelerador → velocidade vertical, rolagem/inclinação → velocidade horizontal), atualiza a bateria, uma câmera perseguidora e projeta a cena em perspectiva pinhole no Canvas 2D.
-5. **`audio.js`** gera um zumbido de motor com dois osciladores cuja frequência e volume acompanham o acelerador.
+1. **`hands.js`** carrega o `HandLandmarker` com `numHands: 2` e devolve os 21 pontos de cada mão por quadro.
+2. Cada mão é classificada pela extensão dos dedos (ponta do dedo mais longe do punho que a articulação média):
+   - **aberta** — indicador e mais 2+ dedos estendidos;
+   - **fechada** — nenhum dedo estendido;
+   - **dobrada** — indicador recolhido e médio/anelar/mindinho estendidos.
+3. As mãos são ordenadas pela posição na imagem espelhada (esquerda/direita) e a combinação define o comando:
+   - duas abertas → frente · duas fechadas → trás;
+   - esquerda aberta + direita fechada → esquerda · o inverso → direita;
+   - duas dobradas → sobe/desce comparando a altura das mãos, com potência pela distância.
+4. **`main.js`** suaviza os sinais, aplica pouso automático quando as mãos somem e alimenta a simulação.
+5. **`drone.js`** converte `roll`, `pitch` e comando vertical em velocidades, atualiza a bateria, a câmera perseguidora e projeta a cena em perspectiva pinhole no Canvas 2D.
+6. **`audio.js`** gera o zumbido dos motores com dois osciladores que acompanham o acelerador visual (derivado da subida/descida).
 
 ---
 

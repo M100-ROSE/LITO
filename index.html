@@ -48,16 +48,18 @@
 
         <div id="status-chip" class="chip" data-state="solo">EM SOLO</div>
 
+        <div class="cmd-badge" id="cmd-badge" hidden data-command="hover">● PAIRANDO</div>
+
         <div class="throttle" aria-hidden="true">
           <div class="throttle-track"><div class="throttle-fill" id="throttle-fill"></div><div class="throttle-hover"></div></div>
-          <span class="throttle-label">Acelerador</span>
+          <span class="throttle-label">Subida</span>
         </div>
 
         <div class="mode-badge" id="mode-badge" data-mode="idle">Aguardando piloto</div>
 
         <div class="stage-hint" id="stage-hint">
-          <strong>Pilote com a mão.</strong>
-          <span>Ative a câmera e use os gestos indicados — ou toque em <em>Pilotar no mouse</em>.</span>
+          <strong>Pilote com as duas mãos.</strong>
+          <span>Abertas = frente · fechadas = trás · indicador e polegar dobrados = subir/descer conforme a mão esquerda estiver acima ou abaixo da direita.</span>
         </div>
 
         <div id="toast" class="toast" role="status" aria-live="polite"></div>
@@ -84,19 +86,27 @@
         </div>
 
         <div class="card guide-card">
-          <h2>Como pilotar</h2>
+          <h2>Como pilotar (duas mãos)</h2>
           <ul class="guide">
             <li>
-              <span class="g-ico" aria-hidden="true">✋</span>
-              <div><b>Mão aberta / fechada</b><small>Pinça do polegar com o indicador = acelerador. Fechada desce, aberta sobe, meio aberta paira.</small></div>
+              <span class="g-ico" aria-hidden="true">✋✋</span>
+              <div><b>Duas mãos abertas</b><small>Vai para <strong>frente</strong>. Quanto mais alto as mãos estiverem na tela, mais rápido.</small></div>
             </li>
             <li>
-              <span class="g-ico" aria-hidden="true">↔</span>
-              <div><b>Mão para os lados</b><small>Movimenta a mão para a esquerda ou direita para o drone acompanhar.</small></div>
+              <span class="g-ico" aria-hidden="true">✊✊</span>
+              <div><b>Duas mãos fechadas</b><small>Vai para <strong>trás</strong>. A altura das mãos também define a velocidade.</small></div>
             </li>
             <li>
-              <span class="g-ico" aria-hidden="true">↻</span>
-              <div><b>Inclinação da mão</b><small>Gire a mão como um volante: para um lado vai para frente, para o outro recua.</small></div>
+              <span class="g-ico" aria-hidden="true">✋✊</span>
+              <div><b>Esquerda aberta + direita fechada</b><small>Vai para a <strong>esquerda</strong>.</small></div>
+            </li>
+            <li>
+              <span class="g-ico" aria-hidden="true">✊✋</span>
+              <div><b>Esquerda fechada + direita aberta</b><small>Vai para a <strong>direita</strong>.</small></div>
+            </li>
+            <li>
+              <span class="g-ico" aria-hidden="true">🤏</span>
+              <div><b>Indicador e polegar dobrados (3 dedos em pé)</b><small>Esquerda <strong>acima</strong> da direita = sobe · esquerda <strong>abaixo</strong> = desce. A velocidade depende da distância entre as mãos.</small></div>
             </li>
             <li>
               <span class="g-ico" aria-hidden="true">⌨</span>
@@ -106,7 +116,7 @@
         </div>
 
         <div class="card opts-card">
-          <label class="opt"><input type="checkbox" id="chk-invert" /> <span>Inverter inclinação (frente/trás)</span></label>
+          <p class="opt-note">Sem gesto reconhecido (ou com uma mão só), o drone <strong>paira</strong>. Se as duas mãos sumirem, ele <strong>pousa sozinho</strong> por segurança.</p>
           <button id="btn-reset" class="btn ghost" type="button">Reiniciar voo</button>
         </div>
       </aside>

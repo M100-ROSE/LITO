@@ -7,7 +7,7 @@
   const ease = function (dt, rate) { return 1 - Math.exp(-dt * rate); };
 
   const MAX_ALT = 140;          // unidades de simulação
-  const HOVER_THROTTLE = 0.42;  // zona morta do acelerador (paira)
+  const HOVER_THROTTLE = 0.42;  // acelerador "visual" equivalente a pairar
   const METERS_PER_UNIT = 0.1;  // 140 unidades = 14 m
 
   // gerador determinístico simples para os faróis de navegação
@@ -33,7 +33,7 @@
     constructor(canvas) {
       this.canvas = canvas;
       this.ctx = canvas.getContext('2d');
-      this.input = { roll: 0, pitch: 0, throttle: 0 };
+      this.input = { roll: 0, pitch: 0, vertical: 0 };
       this.W = 1;
       this.H = 1;
       this.dpr = 1;
@@ -83,10 +83,11 @@
       this.f = Math.max(this.H * 0.78, 320);
     }
 
-    setInput(roll, pitch, throttle) {
+    /** roll -1..1 (direita), pitch -1..1 (frente), vertical -1..1 (sobe/desce) */
+    setInput(roll, pitch, vertical) {
       this.input.roll = clamp(roll || 0, -1, 1);
       this.input.pitch = clamp(pitch || 0, -1, 1);
-      this.input.throttle = clamp(throttle || 0, 0, 1);
+      this.input.vertical = clamp(vertical || 0, -1, 1);
     }
 
     get altitudeMeters() { return this.y * METERS_PER_UNIT; }
@@ -109,9 +110,12 @@
       this.time += dt;
       const inp = this.input;
 
-      this.throttle = lerp(this.throttle, this.landing ? 0 : inp.throttle, ease(dt, 5.5));
-      this.roll = lerp(this.roll, inp.roll, ease(dt, 7));
-      this.pitch = lerp(this.pitch, inp.pitch, ease(dt, 7));
+      // comando vertical: -1 desce, 0 paira, +1 sobe
+      const vertical = this.landing ? -1 : clamp(inp.vertical, -1, 1);
+      const throttleTarget = clamp(HOVER_THROTTLE + vertical * 0.58, 0, 1);
+      this.throttle = lerp(this.throttle, throttleTarget, ease(dt, 5.5));
+      this.roll = lerp(this.roll, this.landing ? 0 : inp.roll, ease(dt, 7));
+      this.pitch = lerp(this.pitch, this.landing ? 0 : inp.pitch, ease(dt, 7));
 
       // bateria
       if (this.battery > 0) {
@@ -121,16 +125,17 @@
       if (this.battery <= 0) this.forcingLand = true;
 
       // eixo vertical
-      let vyTarget = (this.throttle - HOVER_THROTTLE) * 92;
+      let vyTarget = vertical * 58;
       if (this.forcingLand) vyTarget = -26;
       if (this.y <= 0.001 && vyTarget < 0) vyTarget = 0;
-      this.vy = lerp(this.vy, vyTarget, ease(dt, 3.2));
+      if (this.y >= MAX_ALT && vyTarget > 0) vyTarget = 0;
+      this.vy = lerp(this.vy, vyTarget, ease(dt, 3.4));
       this.y = clamp(this.y + this.vy * dt, 0, MAX_ALT);
       if (this.y === 0 && this.vy < 0) this.vy = 0;
       if (this.y === MAX_ALT && this.vy > 0) this.vy = 0;
 
       // autoridade lateral cresce com a altitude (no chão o drone fica parado)
-      const auth = clamp(this.y / 8, 0, 1);
+      const auth = this.landing ? 0 : clamp(this.y / 8, 0, 1);
       const vxTarget = this.roll * 48 * auth;
       const vzTarget = this.pitch * 54 * auth;
       this.vx = lerp(this.vx, vxTarget, ease(dt, 2.4));

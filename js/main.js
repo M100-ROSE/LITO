@@ -1,4 +1,4 @@
-/* LITO — integração: câmera/mão, mouse, teclado, HUD e loop principal */
+/* LITO — integração: duas mãos, mouse, teclado, HUD e loop principal */
 (function () {
   'use strict';
 
@@ -24,7 +24,6 @@
     btnMouse: $('btn-mouse'),
     btnReset: $('btn-reset'),
     btnSound: $('btn-sound'),
-    chkInvert: $('chk-invert'),
     hudAlt: $('hud-alt'),
     hudSpeed: $('hud-speed'),
     hudVs: $('hud-vs'),
@@ -32,6 +31,7 @@
     statusChip: $('status-chip'),
     throttleFill: $('throttle-fill'),
     modeBadge: $('mode-badge'),
+    cmdBadge: $('cmd-badge'),
     stageHint: $('stage-hint'),
     toast: $('toast')
   };
@@ -45,16 +45,17 @@
     mode: 'idle',            // 'idle' | 'camera' | 'mouse'
     stream: null,
     cameraBusy: false,
-    // mão
-    lm: null,
-    metrics: null,
-    handPresent: false,
-    lastHandTime: 0,
+    // mãos
+    hands: [],
+    cmd: null,
+    lastHandCount: -1,
+    lastAnyHand: 0,
+    lastDetection: 0,
     videoTime: -1,
-    // controles
-    ctrl: { roll: 0, pitch: 0, throttle: 0 },
-    invertPitch: false,
-    mouse: { x: 0.5, y: 0.5, inside: false },
+    landNotice: false,
+    // controles (suavizados)
+    ctrl: { roll: 0, pitch: 0, vertical: 0 },
+    mouse: { x: 0.5, y: 0.5, inside: false, left: false, right: false },
     keys: new Set(),
     // diversos
     lastFrame: performance.now(),
@@ -79,7 +80,7 @@
   }
 
   function syncHint() {
-    const hide = state.mode !== 'idle' || state.keys.size > 0 || drone.y > 0.05;
+    const hide = state.mode !== 'idle' || state.keys.size > 0 || drone.y > 0.05 || state.hands.length > 0;
     if (hide === state.hintHidden) return;
     state.hintHidden = hide;
     els.stageHint.classList.toggle('is-hidden', hide);
@@ -91,7 +92,12 @@
     badge.dataset.mode = kbOnly ? 'keyboard' : state.mode;
 
     if (state.mode === 'camera') {
-      badge.textContent = state.handPresent ? 'Câmera · mão detectada' : 'Câmera · procurando mão';
+      const n = state.hands.length;
+      badge.textContent = n >= 2
+        ? 'Câmera · duas mãos'
+        : n === 1
+          ? 'Câmera · uma mão'
+          : 'Câmera · procurando mãos';
     } else if (state.mode === 'mouse') {
       badge.textContent = 'Controle pelo mouse';
     } else if (kbOnly) {
@@ -112,10 +118,13 @@
 
     els.btnCamera.textContent = state.mode === 'camera' ? 'Desligar câmera' : 'Ativar câmera';
     els.btnCamera.disabled = state.cameraBusy;
+
+    state.hudSig = '';
+    updateHud();
   }
 
   /* ------------------------------------------------------------------ */
-  /* câmera + mão                                                        */
+  /* câmera + mãos                                                       */
   /* ------------------------------------------------------------------ */
   async function startCamera() {
     if (state.cameraBusy) return;
@@ -150,14 +159,16 @@
 
       document.body.classList.add('is-camera');
       state.mode = 'camera';
-      state.lastHandTime = 0;
-      state.handPresent = false;
-      state.metrics = null;
+      state.hands = [];
+      state.cmd = null;
+      state.lastHandCount = -1;
+      state.lastAnyHand = performance.now();
       state.videoTime = -1;
+      state.landNotice = false;
 
-      els.camPlaceholderText.textContent = 'Mostre a mão para a câmera';
-      els.camNote.textContent = 'Aponte a mão para a câmera. A imagem é processada no seu navegador — nada é enviado para servidores.';
-      toast('Câmera ligada! Mostre a mão aberta para decolar e feche a pinça para descer.', 4600);
+      els.camPlaceholderText.textContent = 'Mostre as duas mãos para a câmera';
+      els.camNote.textContent = 'Aponte as duas mãos para a câmera. A imagem é processada no seu navegador — nada é enviado para servidores.';
+      toast('Câmera ligada! Duas mãos abertas = frente · fechadas = trás · com indicador e polegar dobrados, suba/desça movendo uma mão acima da outra.', 6200);
     } catch (err) {
       console.error('[LITO] falha ao iniciar câmera:', err);
       stopStream();
@@ -178,10 +189,10 @@
     }
     if (els.video.srcObject) els.video.srcObject = null;
     document.body.classList.remove('is-camera');
-    state.lm = null;
-    state.metrics = null;
-    state.handPresent = false;
-    state.lastHandTime = 0;
+    state.hands = [];
+    state.cmd = null;
+    state.lastHandCount = -1;
+    state.landNotice = false;
     clearCamCanvas();
   }
 
@@ -205,6 +216,8 @@
       if (state.mode === 'camera') stopStream();
       state.mode = 'mouse';
       state.mouse.inside = false;
+      state.mouse.left = false;
+      state.mouse.right = false;
       els.camPlaceholderText.textContent = 'Câmera desligada';
     } else if (state.mode === 'mouse') {
       state.mode = 'idle';
@@ -220,67 +233,59 @@
     const ch = canvas.clientHeight;
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
 
-    if (cw > 0 && ch > 0) {
-      const pw = Math.round(cw * dpr);
-      const ph = Math.round(ch * dpr);
-      if (canvas.width !== pw || canvas.height !== ph) {
-        canvas.width = pw;
-        canvas.height = ph;
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (cw <= 0 || ch <= 0) return;
 
-      const wasPresent = state.handPresent;
-
-      if (video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== state.videoTime) {
-        state.videoTime = video.currentTime;
-        const res = LitoHands.detect(video, now);
-        const lm = res && res.landmarks && res.landmarks[0] ? res.landmarks[0] : null;
-        state.lm = lm || null;
-
-        if (lm) {
-          state.metrics = LitoHands.metrics(lm, video.videoWidth / video.videoHeight);
-          state.lastHandTime = now;
-          state.handPresent = true;
-        } else if (now - state.lastHandTime > 420) {
-          state.handPresent = false;
-          state.metrics = null;
-        }
-      }
-
-      if (state.handPresent !== wasPresent) updateModeUi();
-
-      LitoHands.drawOverlay(
-        ctx,
-        cw,
-        ch,
-        state.handPresent ? state.lm : null,
-        state.handPresent ? state.metrics : null,
-        '#ff7a1a'
-      );
+    const pw = Math.round(cw * dpr);
+    const ph = Math.round(ch * dpr);
+    if (canvas.width !== pw || canvas.height !== ph) {
+      canvas.width = pw;
+      canvas.height = ph;
     }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+
+    if (video.readyState >= 2 && video.videoWidth > 0 && video.currentTime !== state.videoTime) {
+      state.videoTime = video.currentTime;
+      const res = LitoHands.detect(video, now);
+      const hands = LitoHands.readHands(res, video.videoWidth / video.videoHeight);
+
+      if (hands.length) {
+        state.lastAnyHand = now;
+        state.landNotice = false;
+      }
+      state.hands = hands;
+      state.cmd = LitoHands.interpret(hands);
+
+      if (hands.length !== state.lastHandCount) {
+        state.lastHandCount = hands.length;
+        updateModeUi();
+      }
+    }
+
+    LitoHands.drawOverlay(ctx, cw, ch, state.hands, state.cmd);
   }
 
   /* ------------------------------------------------------------------ */
   /* controles                                                           */
   /* ------------------------------------------------------------------ */
-  function computeControl(dt, now) {
+  function computeControl(dt) {
     let roll = 0;
     let pitch = 0;
-    let throttle = 0;
+    let vertical = 0;
 
     if (state.mode === 'camera') {
-      if (state.handPresent && state.metrics) {
-        const m = state.metrics;
-        roll = dead(clamp((m.palm.x - 0.5) * 2 * 1.9, -1, 1), 0.08);
-        pitch = dead(clamp((state.invertPitch ? -m.pitch : m.pitch) * 2, -1, 1), 0.08);
-        throttle = m.openness;
+      const cmd = state.cmd;
+      if (cmd && cmd.ready) {
+        roll = cmd.roll;
+        pitch = cmd.pitch;
+        vertical = cmd.vertical;
       }
-      // sem mão por mais de ~0,4 s: controles neutros → o drone desce e pousa sozinho
+      // sem um gesto válido: paira no lugar
     } else if (state.mode === 'mouse') {
       if (state.mouse.inside) {
         roll = dead(clamp((state.mouse.x - 0.5) * 2 * 1.9, -1, 1), 0.08);
-        throttle = clamp((0.94 - state.mouse.y) / 0.86, 0, 1);
+        vertical = dead(clamp((0.5 - state.mouse.y) * 2.4, -1, 1), 0.1);
       }
+      pitch = (state.mouse.left ? 1 : 0) - (state.mouse.right ? 1 : 0);
     }
 
     // teclado tem prioridade quando alguma tecla de voo está pressionada
@@ -293,13 +298,12 @@
     if (kRoll !== 0 || kPitch !== 0 || kUp || kDown) {
       roll = kRoll;
       pitch = kPitch;
-      if (kUp) throttle = 1;
-      else if (kDown) throttle = 0;
+      vertical = kUp ? 1 : kDown ? -1 : 0;
     }
 
-    state.ctrl.roll = lerp(state.ctrl.roll, roll, ease(dt, 11));
-    state.ctrl.pitch = lerp(state.ctrl.pitch, pitch, ease(dt, 11));
-    state.ctrl.throttle = lerp(state.ctrl.throttle, throttle, ease(dt, 8));
+    state.ctrl.roll = lerp(state.ctrl.roll, roll, ease(dt, 10));
+    state.ctrl.pitch = lerp(state.ctrl.pitch, pitch, ease(dt, 10));
+    state.ctrl.vertical = lerp(state.ctrl.vertical, vertical, ease(dt, 8));
   }
 
   /* ------------------------------------------------------------------ */
@@ -309,14 +313,43 @@
     return v.toFixed(digits).replace('.', ',');
   }
 
+  function updateCmdBadge() {
+    const badge = els.cmdBadge;
+
+    if (state.mode === 'camera') {
+      badge.hidden = false;
+      const cmd = state.cmd;
+      if (!cmd) {
+        badge.textContent = 'AGUARDANDO MÃOS';
+        badge.dataset.command = 'hover';
+        badge.dataset.ready = '0';
+        return;
+      }
+      const pct = cmd.ready && cmd.intensity > 0.02 ? ' · ' + Math.round(cmd.intensity * 100) + '%' : '';
+      badge.textContent = cmd.arrow + ' ' + cmd.label + pct;
+      badge.dataset.command = cmd.command;
+      badge.dataset.ready = cmd.ready ? '1' : '0';
+    } else if (state.mode === 'mouse') {
+      badge.hidden = false;
+      badge.textContent = 'MOUSE · botão esq. = frente · botão dir. = trás';
+      badge.dataset.command = 'hover';
+      badge.dataset.ready = '1';
+    } else {
+      badge.hidden = true;
+    }
+  }
+
   function updateHud() {
+    updateCmdBadge();
+
     const sig = [
       drone.altitudeMeters.toFixed(1),
       Math.round(drone.speedKmh),
       drone.verticalMps.toFixed(1),
       Math.round(drone.battery),
       state.mode,
-      state.handPresent ? 1 : 0
+      state.hands.length,
+      state.cmd ? state.cmd.command + ':' + state.cmd.intensity.toFixed(2) : '-'
     ].join('|');
     if (sig === state.hudSig) return;
     state.hudSig = sig;
@@ -350,17 +383,27 @@
 
     if (state.mode === 'camera') updateHand(now);
 
-    computeControl(dt, now);
+    computeControl(dt);
 
-    drone.landing = false;
-    drone.setInput(state.ctrl.roll, state.ctrl.pitch, state.ctrl.throttle);
+    // pouso automático de segurança quando as mãos somem
+    let landing = false;
+    if (state.mode === 'camera' && state.hands.length === 0) {
+      landing = now - state.lastAnyHand > 1200;
+      if (landing && !state.landNotice && drone.y > 0.2) {
+        state.landNotice = true;
+        toast('Mãos fora de vista — pousando por segurança.', 2600);
+      }
+    }
+
+    drone.landing = landing;
+    drone.setInput(state.ctrl.roll, state.ctrl.pitch, state.ctrl.vertical);
     drone.update(dt);
     drone.render();
     syncHint();
 
     audio.update(drone.throttle, drone.vy, drone.y > 0.5);
 
-    els.throttleFill.style.height = (clamp(state.ctrl.throttle, 0, 1) * 100).toFixed(1) + '%';
+    els.throttleFill.style.height = (clamp(0.5 + 0.5 * state.ctrl.vertical, 0, 1) * 100).toFixed(1) + '%';
 
     state.hudAcc += dt;
     if (state.hudAcc >= 0.08) {
@@ -386,7 +429,7 @@
       toast('Modo mouse desligado.', 1800);
     } else {
       setMouseMode(true);
-      toast('Modo mouse: mova o cursor sobre a cena. Altura = eixo vertical · direção = eixo horizontal.', 4600);
+      toast('Modo mouse: eixo X = esquerda/direita · eixo Y = sobe/desce · botão esquerdo = frente · botão direito = trás.', 5200);
     }
   });
 
@@ -394,8 +437,9 @@
     drone.reset();
     state.ctrl.roll = 0;
     state.ctrl.pitch = 0;
-    state.ctrl.throttle = 0;
+    state.ctrl.vertical = 0;
     state.lowBatWarned = false;
+    state.landNotice = false;
     state.hudSig = '';
     toast('Voo reiniciado — drone de volta ao ponto de decolagem.', 2200);
   });
@@ -407,17 +451,14 @@
     if (audio.enabled) audio.resume();
   });
 
-  els.chkInvert.addEventListener('change', function () {
-    state.invertPitch = els.chkInvert.checked;
-    toast(state.invertPitch ? 'Inclinação invertida: gire a mão ao contrário para ir para frente.' : 'Inclinação no sentido padrão.', 2200);
-  });
-
   // mouse / toque sobre a cena
   function pointerPos(e) {
     const r = els.stage.getBoundingClientRect();
     state.mouse.x = clamp((e.clientX - r.left) / r.width, 0, 1);
     state.mouse.y = clamp((e.clientY - r.top) / r.height, 0, 1);
     state.mouse.inside = true;
+    state.mouse.left = (e.buttons & 1) === 1;
+    state.mouse.right = (e.buttons & 2) === 2;
   }
 
   els.stage.addEventListener('pointermove', pointerPos);
@@ -425,8 +466,22 @@
     audio.resume();
     pointerPos(e);
   });
-  els.stage.addEventListener('pointerleave', function () { state.mouse.inside = false; });
-  els.stage.addEventListener('pointercancel', function () { state.mouse.inside = false; });
+  els.stage.addEventListener('pointerleave', function () {
+    state.mouse.inside = false;
+    state.mouse.left = false;
+    state.mouse.right = false;
+  });
+  els.stage.addEventListener('pointercancel', function () {
+    state.mouse.inside = false;
+    state.mouse.left = false;
+    state.mouse.right = false;
+  });
+  els.stage.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+
+  window.addEventListener('pointerup', function () {
+    state.mouse.left = false;
+    state.mouse.right = false;
+  });
 
   // teclado
   window.addEventListener('keydown', function (e) {

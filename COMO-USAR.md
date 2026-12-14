@@ -18,47 +18,64 @@ Abra o navegador em **http://localhost:8080**.
 
 ## 2. Escolha o modo de controle
 
-- **Ativar câmera** → autorize o uso da webcam quando o navegador pedir.
+- **Ativar câmera** → autorize a webcam e **mostre as duas mãos** para a câmera.
   - Se o modelo do MediaPipe não carregar (sem internet) ou a câmera falhar, o app entra sozinho no **modo mouse**.
-- **Pilotar no mouse** → controle pela posição do cursor sobre a cena.
+- **Pilotar no mouse** → cursor sobre a cena.
 - **Teclado** → funciona em qualquer modo.
 
-## 3. Gestos
+## 3. Gestos (as duas mãos juntas)
 
-| Gesto | Efeito |
+| Mão esquerda | Mão direita | O drone vai |
+| --- | --- | --- |
+| ✋ Aberta | ✋ Aberta | **Para frente** |
+| ✊ Fechada | ✊ Fechada | **Para trás** |
+| ✋ Aberta | ✊ Fechada | **Para a esquerda** |
+| ✊ Fechada | ✋ Aberta | **Para a direita** |
+| 🤏 Indicador + polegar dobrados, **acima** da direita | 🤏 Indicador + polegar dobrados | **Para cima** |
+| 🤏 Indicador + polegar dobrados, **abaixo** da direita | 🤏 Indicador + polegar dobrados | **Para baixo** |
+
+> “Indicador e polegar dobrados” = mão com o indicador recolhido e os outros três dedos levantados (médio, anelar e mindinho).
+
+### Velocidade
+
+- **Frente, trás, esquerda e direita**: quanto **mais alto** as mãos estiverem na tela, mais rápido. Mãos na parte de baixo = devagar.
+- **Subida e descida**: quanto **maior a distância vertical** entre as mãos, mais rápido sobe/desce. Quase na mesma altura = paira.
+
+### Segurança
+
+- Um gesto que não forma combinação válida, ou só uma mão visível → o drone **paira**.
+- As duas mãos somem por mais de ~1,2 s → **pousa sozinho**.
+- Bateria em 0% → pousa sozinho.
+
+## 4. Teclado e mouse
+
+| Tecla / mouse | Ação |
 | --- | --- |
-| ✊ Pinça fechada (polegar + indicador juntos) | Desce / pousa |
-| 🤏 Pinça meio aberta | Paira no lugar |
-| 🖐️ Pinça aberta / mão aberta | Sobe |
-| ↔️ Mover a mão para o lado | Vai para o lado |
-| ↻ Girar a mão devagar | Frente / trás |
-
-O **anel laranja** entre o polegar e o indicador mostra o acelerador atual.
-
-## 4. Teclado
-
-| Tecla | Ação |
-| --- | --- |
-| `W` `A` `S` `D` ou setas | Direção (frente, esquerda, trás, direita) |
-| `Espaço` | Subir |
-| `Shift` | Descer |
+| `W` `A` `S` `D` ou setas | Frente / esquerda / trás / direita |
+| `Espaço` (segurar) | Subir |
+| `Shift` (segurar) | Descer |
 | `R` | Reiniciar voo |
+| Mouse eixo X | Esquerda / direita |
+| Mouse eixo Y | Subir / descer (centro = paira) |
+| Botão esquerdo | Frente |
+| Botão direito | Trás |
 
 ## 5. HUD
 
 - **Altitude** em metros (escala: 10 unidades da simulação = 1 m).
 - **Vel. horizontal** em km/h e **vel. vertical** em m/s.
 - **Bateria**: abaixo de 20% o drone avisa e depois pousa sozinho.
+- **Barra “Subida”** à direita: marca do meio = pairando; acima = subindo; abaixo = descendo.
+- **Badge de comando** no canto inferior esquerdo: mostra o comando atual e a intensidade (ex.: `▲ FRENTE · 74%`).
 - **Chip de estado** no rodapé da cena: `EM SOLO`, `DECOLANDO`, `PAIRANDO`, `DESCIDA`, `BATERIA ESGOTADA`.
 
 ## 6. Dicas de voo
 
-1. Comece com a mão **meio aberta**, na altura do peito, a ~50 cm da câmera.
-2. Abra a pinça devagar para subir — o acelerador tem **zona de paira** perto de 42%.
-3. Para descer suave, **feche a pinça** aos poucos.
-4. Se o drone for para o lado errado no seu gesto de inclinação, marque **“Inverter inclinação”**.
-5. Se afastar a mão da câmera, o drone entende que você “soltou o controle” e pousa sozinho.
-6. Use **Reiniciar voo** para recarregar a bateria e voltar ao ponto de decolagem.
+1. Fique a uns 60–80 cm da câmera, com as **duas mãos inteiras** no quadro e boa iluminação.
+2. Gesto de subir: indicador e polegar dobrados nas duas mãos; levante a **esquerda** acima da direita e abra a distância para subir mais rápido.
+3. Para pousar, use o gesto de descer (esquerda abaixo da direita) ou simplesmente tire as mãos do quadro.
+4. Se o drone for para o lado “errado”, confira se a **sua mão esquerda** está aparecendo à esquerda na tela (a imagem é espelhada).
+5. Use **Reiniciar voo** para recarregar a bateria e voltar ao ponto de decolagem.
 
 ## 7. Problemas comuns
 
@@ -66,7 +83,8 @@ O **anel laranja** entre o polegar e o indicador mostra o acelerador atual.
 | --- | --- |
 | Botão da câmera não faz nada | Autorize a câmera no ícone do cadeado da barra de endereço. |
 | “Não foi possível usar a câmera” | Use `http://localhost` (não `file://`) e verifique outra aba usando a webcam. |
-| Leitura da mão instável | Melhore a luz do ambiente e mantenha a mão inteira no quadro. |
+| Gesto não reconhecido | Mostre a mão inteira, com a palma virada para a câmera, e melhore a luz. |
+| O drone não sobe | Verifique se as duas mãos estão no gesto de indicador dobrado e se a esquerda está claramente acima da direita. |
 | Sem som | Clique em qualquer lugar da página primeiro (política de áudio dos navegadores). |
 | Tudo escuro/sem cena | Recarregue a página com `Ctrl + F5`. |
 
