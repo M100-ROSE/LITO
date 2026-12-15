@@ -51,6 +51,16 @@
   const BLE_TX = '6c69746f-0003-4000-8000-00805f9b34fb';
   const BLE_SEND_MS = 40;   // ~25 Hz
 
+  // Códigos de parede perto (<10 cm) enviados pelo firmware no status TX
+  const BLE_NEAR_NAMES = {
+    F: 'frente',
+    B: 'trás',
+    L: 'esquerda',
+    R: 'direita',
+    U: 'cima',
+    D: 'baixo'
+  };
+
   const state = {
     mode: 'idle',            // 'idle' | 'camera' | 'mouse'
     stream: null,
@@ -74,6 +84,9 @@
       tx: null,
       connected: false,
       armed: false,
+      failsafe: false,
+      near: [],
+      nearPrev: [],
       busy: false,
       arming: false,
       lastSend: 0
@@ -129,6 +142,52 @@
     }
   }
 
+  function announceNear(list) {
+    const b = state.ble;
+    const prev = b.nearPrev || [];
+    b.nearPrev = list.slice();
+    const added = list.filter(function (code) { return prev.indexOf(code) === -1; });
+    if (!added.length) return;
+    const names = added.map(function (code) { return BLE_NEAR_NAMES[code] || code; }).join(', ');
+    toast('Parede a menos de 10 cm: ' + names + '. Movimento bloqueado nessa direção.', 3800);
+  }
+
+  // Status TX do firmware: "A1F0N=F" (armado, failsafe, paredes perto)
+  // Aceita também o formato antigo "LITO ARMED=1 ...".
+  function handleBleStatus(text) {
+    const b = state.ble;
+    let armedNow = b.armed;
+    let failNow = b.failsafe;
+
+    const compact = /A(\d)F(\d)/.exec(text);
+    if (compact) {
+      armedNow = compact[1] === '1';
+      failNow = compact[2] === '1';
+    } else {
+      const legacy = /ARMED=(\d)/.exec(text);
+      if (legacy) {
+        armedNow = legacy[1] === '1';
+        const legacyFail = /FAILSAFE=(\d)/.exec(text);
+        if (legacyFail) failNow = legacyFail[1] === '1';
+      }
+    }
+
+    const nearMatch = /N=([A-Z]+)/.exec(text);
+    const near = nearMatch ? nearMatch[1].split('') : [];
+
+    const nearChanged = near.join('') !== b.near.join('');
+    const changed = armedNow !== b.armed || failNow !== b.failsafe || nearChanged;
+
+    b.armed = armedNow;
+    b.failsafe = failNow;
+
+    if (nearChanged) {
+      b.near = near;
+      announceNear(near);
+    }
+    if (changed) updateBleUi();
+  }
+
   function updateBleUi() {
     const b = state.ble;
     const supported = bleSupported();
@@ -141,13 +200,24 @@
         : 'Conectar ao drone real';
 
     els.bleRow.dataset.state = b.armed ? 'armed' : b.connected ? 'connected' : 'off';
-    els.bleStatus.textContent = !supported
-      ? 'Web Bluetooth indisponível neste navegador'
-      : b.busy
-        ? 'Conectando ao drone…'
-        : b.connected
-          ? (b.armed ? 'Drone conectado · ARMADO' : 'Drone conectado · desarmado')
-          : 'Drone Bluetooth desconectado';
+
+    let statusText;
+    if (!supported) {
+      statusText = 'Web Bluetooth indisponível neste navegador';
+    } else if (b.busy) {
+      statusText = 'Conectando ao drone…';
+    } else if (!b.connected) {
+      statusText = 'Drone Bluetooth desconectado';
+    } else {
+      statusText = 'Drone conectado · ' + (b.failsafe ? 'FAILSAFE' : b.armed ? 'ARMADO' : 'desarmado');
+      if (b.near.length) {
+        statusText += ' · ⚠ ' + b.near.map(function (code) {
+          return BLE_NEAR_NAMES[code] || code;
+        }).join(', ');
+      }
+    }
+    els.bleStatus.textContent = statusText;
+    els.bleRow.dataset.warn = b.connected && b.near.length ? '1' : '0';
 
     els.btnArm.hidden = !b.connected;
     els.btnArm.textContent = b.armed ? 'Desarmar motores' : 'Armar motores';
@@ -161,6 +231,9 @@
     b.tx = null;
     b.connected = false;
     b.armed = false;
+    b.failsafe = false;
+    b.near = [];
+    b.nearPrev = [];
     b.lastSend = 0;
     updateBleUi();
   }
@@ -215,21 +288,16 @@
       b.rx = rx;
       b.connected = true;
       b.armed = false;
+      b.failsafe = false;
+      b.near = [];
+      b.nearPrev = [];
 
       // notificações de estado (opcional)
       try {
         const tx = await service.getCharacteristic(BLE_TX);
         b.tx = tx;
         tx.addEventListener('characteristicvaluechanged', function (ev) {
-          const text = new TextDecoder().decode(ev.target.value);
-          const m = /ARMED=(\d)/.exec(text);
-          if (m) {
-            const armedNow = m[1] === '1';
-            if (armedNow !== state.ble.armed) {
-              state.ble.armed = armedNow;
-              updateBleUi();
-            }
-          }
+          handleBleStatus(new TextDecoder().decode(ev.target.value));
         });
         await tx.startNotifications();
       } catch (e) {

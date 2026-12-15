@@ -42,6 +42,7 @@ Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 - 🔊 **Som do motor** por WebAudio (sem arquivos de áudio), com botão para ligar/desligar.
 - 🖱️ **Modo mouse** (automático se a câmera falhar) e **teclado** sempre disponível.
 - 🔗 **Drone real por Bluetooth (BLE)**: conecta ao ESP32, envia `roll,pitch,vertical` a ~25 Hz, arma/desarma os motores e mostra o estado do firmware.
+- 🧱 **Anti-colisão (6 direções)**: o firmware lê 6 sensores de distância e **bloqueia o movimento** para qualquer lado com parede a menos de **10 cm**; o app mostra o aviso ⚠ com a direção.
 - 📱 Layout **responsivo**, com suporte a toque no palco.
 
 ---
@@ -112,6 +113,7 @@ O app calcula `roll`, `pitch` e `vertical` (−1…+1). O firmware em `firmware/
 
 - Nome BLE: `LITO-DRONE` · serviço `6c69746f-0001-…` · RX write `…-0002-…` · TX notify `…-0003-…`.
 - Comandos: `ARM`, `DISARM`, `STOP` e `"<roll>,<pitch>,<vertical>"` (ex.: `0.35,0,-0.2`).
+- **Sensores de distância:** 6× HC-SR04 (frente, trás, esquerda, direita, cima, baixo). Parede a menos de **10 cm** → o comando naquela direção é zerado (o drone para e espera outro comando); histerese de 3 cm. O status TX manda `A<armado>F<failsafe>N=<direções>` (ex.: `A1F0N=F`).
 - Segurança: failsafe em 400 ms (corta motores), desarme automático em 1,5 s sem pacotes, desarme ao desconectar, trava de acelerador no armamento.
 - **Padrão de bancada:** `MOTOR_TEST_MODE 1` limita a saída a 30%. Teste **sem hélices**.
 - ⚠️ Sem PID/IMU o quadricóptero não se estabiliza. Para voo real, use um flight controller e os canais RC PWM (instruções no fim do `.ino`).

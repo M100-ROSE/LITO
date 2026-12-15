@@ -17,6 +17,7 @@
  *      DISARM       corta os motores
  *      STOP / S     zera os comandos (sticks no centro)
  *      ?            devolve o estado no canal de notificação (TX)
+ *      D            imprime as 6 distâncias no Monitor Serial
  *
  *  Exemplos:
  *      "0.00,0.00,0.00"   paira / neutral
@@ -53,6 +54,16 @@
  *      Motor BR  -> GPIO 14
  *      GND do ESP32 junto com o GND dos ESCs / MOSFETs (GND comum!)
  *
+ *  Sensores de distância (6 direções, HC-SR04) — uma parede a menos de 10 cm
+ *  bloqueia o movimento naquela direção:
+ *      frente   TRIG 13 / ECHO 32
+ *      trás     TRIG  4 / ECHO 33
+ *      esquerda TRIG  5 / ECHO 19
+ *      direita  TRIG 16 / ECHO 21
+ *      cima     TRIG 17 / ECHO 22
+ *      baixo    TRIG 18 / ECHO 23
+ *  (o ECHO do HC-SR04 é 5 V: use divisor 1k+2k ou sensor 3,3 V)
+ *
  *  ESCs: sinal PWM 50 Hz, 1000 µs (parado) a 2000 µs (máximo).
  *  Motores brushed: MOSFET/ponte H, PWM 20 kHz, duty 0..1023.
  *
@@ -69,6 +80,7 @@
 
 #include <Arduino.h>
 #include <strings.h>
+#include <driver/gpio.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
 #include <BLEUtils.h>
@@ -126,6 +138,26 @@ static const char* SERVICE_UUID     = "6c69746f-0001-4000-8000-00805f9b34fb";
 static const char* RX_CHAR_UUID     = "6c69746f-0002-4000-8000-00805f9b34fb";
 static const char* TX_CHAR_UUID     = "6c69746f-0003-4000-8000-00805f9b34fb";
 
+/* --------------------------------------------------------------------------
+ *  SENSORES DE DISTÂNCIA (6 direções, HC-SR04)
+ * --------------------------------------------------------------------------
+ *  Se qualquer sensor medir menos de OBSTACLE_CM, o firmware zera o comando
+ *  que aproximaria o drone daquela parede (os outros eixos continuam livres).
+ *  Ex.: parede na frente → não vai para frente; parede embaixo → não desce.
+ *
+ *  Leitura sem bloquear o loop: um sensor é disparado a cada DIST_TRIGGER_MS
+ *  e o eco é medido por interrupção (precisão de microssegundos).
+ *
+ *  Um sensor ausente/desligado é tratado como "sem leitura" (não bloqueia).
+ *  Use o comando 'D' no Monitor Serial (ou no app) para conferir as leituras.
+ * -------------------------------------------------------------------------- */
+#define DIST_SENSORS_ENABLED    1
+#define OBSTACLE_CM             10      // parede a menos de 10 cm
+#define OBSTACLE_HYST_CM        3       // histerese para não oscilar no limite
+#define DIST_TRIGGER_MS         40      // um sensor a cada 40 ms (ciclo ~240 ms)
+#define DIST_MIN_US             100     // ~1,7 cm
+#define DIST_MAX_US             12000   // ~207 cm (acima disso = sem leitura)
+
 /* ==========================================================================
  *  2) ESTADO
  * ========================================================================== */
@@ -159,6 +191,167 @@ static BLEServer*         bleServer  = nullptr;
 static BLECharacteristic* txChar     = nullptr;
 
 static void motorWrite(uint8_t index, float level);
+
+/* ==========================================================================
+ *  2b) SENSORES DE DISTÂNCIA (6 direções)
+ * ========================================================================== */
+
+enum {
+  DIR_FRONT = 0,
+  DIR_BACK,
+  DIR_LEFT,
+  DIR_RIGHT,
+  DIR_UP,
+  DIR_DOWN,
+  DIR_COUNT
+};
+
+static const char  DIST_CODES[DIR_COUNT] = { 'F', 'B', 'L', 'R', 'U', 'D' };
+static const char* DIST_NAMES[DIR_COUNT] = { "frente", "tras", "esquerda", "direita", "cima", "baixo" };
+static bool        obstacleNear[DIR_COUNT] = { false, false, false, false, false, false };
+
+#if DIST_SENSORS_ENABLED
+
+static const uint8_t DIST_TRIG_PINS[DIR_COUNT] = { 13, 4, 5, 16, 17, 18 };
+static const uint8_t DIST_ECHO_PINS[DIR_COUNT] = { 32, 33, 19, 21, 22, 23 };
+
+static volatile uint32_t echoRiseUs[DIR_COUNT];
+static volatile uint32_t echoPulseUs[DIR_COUNT];
+static volatile bool     echoDone[DIR_COUNT];
+
+static uint16_t distCm[DIR_COUNT];
+static bool     distValid[DIR_COUNT];
+static uint8_t  distIndex = DIR_COUNT - 1;
+static uint32_t lastDistTriggerMs = 0;
+
+// Interrupção de cada sensor: mede a largura do pulso no ECHO
+#define LITO_ECHO_ISR(idx)                                                   \
+  static void IRAM_ATTR litoEcho##idx() {                                    \
+    if (gpio_get_level((gpio_num_t)DIST_ECHO_PINS[idx]) != 0) {              \
+      echoRiseUs[idx] = micros();                                            \
+    } else {                                                                 \
+      echoPulseUs[idx] = micros() - echoRiseUs[idx];                         \
+      echoDone[idx] = true;                                                  \
+    }                                                                        \
+  }
+
+LITO_ECHO_ISR(0)
+LITO_ECHO_ISR(1)
+LITO_ECHO_ISR(2)
+LITO_ECHO_ISR(3)
+LITO_ECHO_ISR(4)
+LITO_ECHO_ISR(5)
+
+static void (*const ECHO_ISRS[DIR_COUNT])() = {
+  litoEcho0, litoEcho1, litoEcho2, litoEcho3, litoEcho4, litoEcho5
+};
+
+static void sensorsInit() {
+  for (uint8_t i = 0; i < DIR_COUNT; i++) {
+    pinMode(DIST_TRIG_PINS[i], OUTPUT);
+    digitalWrite(DIST_TRIG_PINS[i], LOW);
+    pinMode(DIST_ECHO_PINS[i], INPUT_PULLDOWN);
+    attachInterrupt(digitalPinToInterrupt(DIST_ECHO_PINS[i]), ECHO_ISRS[i], CHANGE);
+    distCm[i] = 0;
+    distValid[i] = false;
+    obstacleNear[i] = false;
+  }
+}
+
+static void distTrigger(uint8_t dir) {
+  const uint8_t pin = DIST_TRIG_PINS[dir];
+  digitalWrite(pin, LOW);
+  delayMicroseconds(2);
+  digitalWrite(pin, HIGH);
+  delayMicroseconds(10);
+  digitalWrite(pin, LOW);
+}
+
+/** Dispara um sensor por vez e finaliza a leitura anterior (sem bloquear). */
+static void updateDistanceSensors(uint32_t now) {
+  if (now - lastDistTriggerMs < DIST_TRIGGER_MS) return;
+  lastDistTriggerMs = now;
+
+  const uint8_t prev = distIndex;
+
+  if (echoDone[prev]) {
+    const uint32_t pulse = echoPulseUs[prev];
+    if (pulse >= DIST_MIN_US && pulse <= DIST_MAX_US) {
+      // 58 µs por cm (ida e volta); +29 para arredondar
+      distCm[prev] = (uint16_t)((pulse + 29) / 58);
+      distValid[prev] = true;
+    } else {
+      distValid[prev] = false;
+    }
+    echoDone[prev] = false;
+  } else {
+    distValid[prev] = false;   // sem eco: fora de alcance ou sensor ausente
+  }
+
+  distIndex = (uint8_t)((prev + 1) % DIR_COUNT);
+  distTrigger(distIndex);
+}
+
+#else
+
+static void sensorsInit() {}
+static void updateDistanceSensors(uint32_t now) { (void)now; }
+
+#endif  // DIST_SENSORS_ENABLED
+
+/** Atualiza "parede perto" com histerese para não oscilar no limite. */
+static void evaluateObstacles() {
+  for (uint8_t i = 0; i < DIR_COUNT; i++) {
+#if DIST_SENSORS_ENABLED
+    if (!distValid[i]) {
+      obstacleNear[i] = false;
+      continue;
+    }
+    if (distCm[i] < OBSTACLE_CM) {
+      obstacleNear[i] = true;
+    } else if (distCm[i] > OBSTACLE_CM + OBSTACLE_HYST_CM) {
+      obstacleNear[i] = false;
+    }
+    // entre 10 e 13 cm mantém o estado anterior (histerese)
+#else
+    obstacleNear[i] = false;
+#endif
+  }
+}
+
+/** Zera o comando que levaria o drone contra uma parede a menos de 10 cm. */
+static void applyObstacleLimits() {
+  if (obstacleNear[DIR_FRONT] && targetPitch > 0.0f) targetPitch = 0.0f;
+  if (obstacleNear[DIR_BACK]  && targetPitch < 0.0f) targetPitch = 0.0f;
+  if (obstacleNear[DIR_LEFT]  && targetRoll  < 0.0f) targetRoll  = 0.0f;
+  if (obstacleNear[DIR_RIGHT] && targetRoll  > 0.0f) targetRoll  = 0.0f;
+  if (obstacleNear[DIR_UP]    && targetVert  > 0.0f) targetVert  = 0.0f;
+  if (obstacleNear[DIR_DOWN]  && targetVert  < 0.0f) targetVert  = 0.0f;
+}
+
+/** Códigos compactos para o BLE (ex.: "FL" ou "-"). */
+static void buildNearCodes(char* out, size_t size) {
+  size_t pos = 0;
+  for (uint8_t i = 0; i < DIR_COUNT && pos + 1 < size; i++) {
+    if (obstacleNear[i]) out[pos++] = DIST_CODES[i];
+  }
+  if (pos == 0) out[pos++] = '-';
+  out[pos] = '\0';
+}
+
+static void printDistances() {
+  Serial.print("[LITO] distancias:");
+  for (uint8_t i = 0; i < DIR_COUNT; i++) {
+    Serial.printf(" %s=", DIST_NAMES[i]);
+#if DIST_SENSORS_ENABLED
+    if (distValid[i]) Serial.printf("%ucm%s", distCm[i], obstacleNear[i] ? "(!)" : "");
+    else Serial.print("--");
+#else
+    Serial.print("off");
+#endif
+  }
+  Serial.println();
+}
 
 /* ==========================================================================
  *  3) SAÍDA PWM (LEDC)
@@ -297,6 +490,11 @@ static void updateMotorSlew(float dt) {
 }
 
 static void updateCommands(float dt) {
+  // Obstáculos são avaliados antes de suavizar: se uma parede está a menos
+  // de 10 cm, o comando naquela direção é zerado e a suavização freia o drone.
+  evaluateObstacles();
+  applyObstacleLimits();
+
   const float k = 1.0f - expf(-COMMAND_SLEW_PER_S * dt);
   smoothRoll  += (targetRoll  - smoothRoll)  * k;
   smoothPitch += (targetPitch - smoothPitch) * k;
@@ -344,20 +542,31 @@ static bool arm() {
 static void sendStatus() {
   if (!txChar) return;
 
-  char msg[120];
-  snprintf(msg, sizeof(msg),
-           "LITO ARMED=%d FAILSAFE=%d BLE=%d BASE=%.2f M=%.2f,%.2f,%.2f,%.2f",
+  char nearCodes[DIR_COUNT + 1];
+  buildNearCodes(nearCodes, sizeof(nearCodes));
+
+  // Notificação compacta (cabe no MTU padrão de 20 bytes):
+  //   A<armado>F<failsafe>N=<códigos>
+  // Ex.: "A1F0N=F" (parede na frente), "A0F0N=-" (nada perto)
+  char compact[24];
+  snprintf(compact, sizeof(compact), "A%dF%dN=%s",
            armed ? 1 : 0,
            failsafe ? 1 : 0,
-           bleConnected ? 1 : 0,
-           armed ? clampf(HOVER_THROTTLE + smoothVert * HOVER_THROTTLE, 0.0f, 1.0f) * THROTTLE_LIMIT : 0.0f,
-           motorLevel[0], motorLevel[1], motorLevel[2], motorLevel[3]);
+           nearCodes);
 
-  txChar->setValue((uint8_t*)msg, strlen(msg));
+  txChar->setValue((uint8_t*)compact, strlen(compact));
   if (bleConnected) {
     txChar->notify();
   }
-  Serial.printf("[LITO] %s\n", msg);
+
+  // Log completo no Serial (mais legível para depuração)
+  Serial.printf("[LITO] ARMED=%d FAILSAFE=%d BLE=%d BASE=%.2f M=%.2f,%.2f,%.2f,%.2f NEAR=%s\n",
+                armed ? 1 : 0,
+                failsafe ? 1 : 0,
+                bleConnected ? 1 : 0,
+                armed ? clampf(HOVER_THROTTLE + smoothVert * HOVER_THROTTLE, 0.0f, 1.0f) * THROTTLE_LIMIT : 0.0f,
+                motorLevel[0], motorLevel[1], motorLevel[2], motorLevel[3],
+                nearCodes);
 }
 
 static void parseCommand(char* buf) {
@@ -384,6 +593,10 @@ static void parseCommand(char* buf) {
   }
   if (strcmp(buf, "?") == 0) {
     sendStatus();
+    return;
+  }
+  if (strcasecmp(buf, "D") == 0) {
+    printDistances();
     return;
   }
 
@@ -544,13 +757,14 @@ void setup() {
   Serial.println();
   Serial.println("==============================================");
   Serial.println(" LITO — ESP32 BLE motor controller");
-  Serial.println(" envia:  ARM | roll,pitch,vertical | DISARM");
+  Serial.println(" cmd: ARM | roll,pitch,vertical | D | DISARM");
   Serial.println("==============================================");
 
   pinMode(STATUS_LED_PIN, OUTPUT);
   digitalWrite(STATUS_LED_PIN, LOW);
 
   outputsInit();
+  sensorsInit();
 
   bleInit();
 
@@ -565,12 +779,17 @@ void setup() {
   if (MOTOR_TEST_MODE) {
     Serial.println("[LITO] MOTOR_TEST_MODE=1: acelerador limitado a 30%");
   }
+
+  Serial.printf("[LITO] sensores de distancia: %s (parede < %d cm)\n",
+                DIST_SENSORS_ENABLED ? "ligados" : "desligados",
+                OBSTACLE_CM);
 }
 
 void loop() {
   const uint32_t now = millis();
 
   handleSerial();
+  updateDistanceSensors(now);      // um sensor por vez, sem bloquear
 
   if (now - lastLoopMs >= 10) {           // ~100 Hz
     const float dt = (now - lastLoopMs) / 1000.0f;

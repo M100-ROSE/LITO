@@ -94,6 +94,17 @@ Segurança automática:
 - Se as mãos somem da câmera (pouso automático) ou você troca de aba, o app envia `DISARM`.
 - O app **não** monitora a bateria real do drone.
 
+## 7.1. Sensores de parede (6 direções)
+
+Se o drone tem os 6 sensores de distância ligados (veja [`firmware/README.md`](firmware/README.md#sensores-de-distância-6-direções)), ele **para sozinho** antes de bater:
+
+- Qualquer parede a **menos de 10 cm** na direção do movimento → aquele comando é zerado. O drone fica parado naquela direção e você escolhe outro caminho.
+- O limite só libera de novo acima de 13 cm (histerese), para não ficar tremendo no limite.
+- No app, o status do Bluetooth fica **amarelo com ⚠** e aparece um aviso, por exemplo: *“Parede a menos de 10 cm: frente. Movimento bloqueado nessa direção.”*
+- Não há desvio automático: é uma proteção contra colisão, não um piloto automático.
+
+Dica: no Monitor Serial do ESP32, digite `D` para ver as 6 leituras e confirmar que cada sensor está enxergando a parede.
+
 > O firmware começa em **modo bancada** (saída a 30%, teste sem hélices) e é uma mixagem de empuxo: sem PID/IMU o quadricóptero não se estabiliza. Para voo real, use um flight controller.
 
 ## 8. Problemas comuns
@@ -107,6 +118,8 @@ Segurança automática:
 | Sem som | Clique em qualquer lugar da página primeiro (política de áudio dos navegadores). |
 | Botão “Conectar ao drone real” desabilitado | Use Chrome/Edge, em `http://localhost` ou `https`, com Bluetooth ligado. |
 | Drone real desarmou sozinho | O app envia `DISARM` quando as mãos somem ou a aba fica oculta; no firmware, 1,5 s sem pacotes também desarma. Rearme. |
+| Drone não vai para um lado | Pode ser o sensor de distância: parede a menos de 10 cm naquela direção bloqueia o comando (status ⚠ amarelo). Afaste-se ou comande outra direção. |
+| Sensor sempre marca `--` (sem leitura) | Confira VCC 5 V + GND comum, o divisor no ECHO (1 kΩ + 2 kΩ) e o pino TRIG/ECHO no firmware. Teste com `D` no Monitor Serial. |
 | `LITO-DRONE` não aparece na janela | Confira se o firmware subiu, se outro celular/PC está conectado e se o LED está piscando devagar. |
 | Tudo escuro/sem cena | Recarregue a página com `Ctrl + F5`. |
 

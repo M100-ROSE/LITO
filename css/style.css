@@ -539,6 +539,14 @@ body {
   animation: ble-pulse 1.1s ease-in-out infinite;
 }
 
+/* parede a menos de 10 cm em alguma direção */
+.ble-row[data-warn="1"] { color: var(--amber); }
+.ble-row[data-warn="1"] .ble-dot {
+  background: var(--amber);
+  box-shadow: 0 0 10px rgba(255, 200, 74, 0.8);
+  animation: ble-pulse 0.7s ease-in-out infinite;
+}
+
 @keyframes ble-pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }

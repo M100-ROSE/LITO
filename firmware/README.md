@@ -35,6 +35,69 @@ Se um motor girar ao contrário, **troque os dois fios** dele (ou inverta a lóg
 
 ---
 
+## Sensores de distância (6 direções)
+
+O firmware lê **6 sensores ultrassônicos HC-SR04**, um em cada direção. Se qualquer
+leitura for **menor que 10 cm**, o comando que aproximaria o drone daquela parede é
+**zerado** (os outros eixos continuam livres):
+
+| Parede perto | O que é bloqueado |
+| --- | --- |
+| frente | `pitch > 0` (não vai para frente) |
+| trás | `pitch < 0` (não dá ré) |
+| esquerda | `roll < 0` (não vai para a esquerda) |
+| direita | `roll > 0` (não vai para a direita) |
+| cima | `vertical > 0` (não sobe) |
+| baixo | `vertical < 0` (não desce) |
+
+Não é um desvio automático: o drone **para** na direção da parede e espera você
+comandar outra direção. Há histerese de 3 cm (bloqueia em <10 cm e só libera
+acima de 13 cm) para não ficar oscilando no limite.
+
+### Ligação
+
+| Direção | TRIG | ECHO |
+| --- | --- | --- |
+| frente | GPIO 13 | GPIO 32 |
+| trás | GPIO 4 | GPIO 33 |
+| esquerda | GPIO 5 | GPIO 19 |
+| direita | GPIO 16 | GPIO 21 |
+| cima | GPIO 17 | GPIO 22 |
+| baixo | GPIO 18 | GPIO 23 |
+
+- **Alimente os 6 sensores em 5 V** (VCC) com GND comum ao ESP32.
+- ⚠️ O pino **ECHO do HC-SR04 é 5 V** e o ESP32 **não é tolerante a 5 V**. Use um
+  divisor de tensão em cada ECHO (ex.: **1 kΩ em série + 2 kΩ para o GND**,
+  resultando em ~3,3 V) ou compre a versão **HC-SR04P / JSN-SR04T (3,3 V)**.
+  Ligar 5 V direto no GPIO pode queimar a placa.
+- Se você usa **ESP32-WROVER** (com PSRAM), os GPIO 16 e 17 são da PSRAM: troque
+  os TRIG desses dois sensores para outro pino livre e ajuste `DIST_TRIG_PINS`.
+- Sem sensor ligado naquele pino, a leitura é tratada como "sem eco" e **não
+  bloqueia** (comportamento à prova de falha para não travar o voo, mas não é
+  detecção de falha do sensor). Confira a saúde de cada um com o comando `D`.
+
+### Teste e calibração
+
+Com o Monitor Serial aberto (115200), digite `D` para imprimir as 6 leituras:
+
+```text
+[LITO] distancias: frente=8cm(!) tras=-- esquerda=42cm direita=61cm cima=-- baixo=7cm(!)
+```
+
+`(!)` indica parede a menos de 10 cm. `--` significa sem eco (fora de alcance ou
+sensor ausente). Cada sensor é lido em sequência (um a cada 40 ms, ciclo ~240 ms)
+por interrupção, sem travar o loop de controle.
+
+Para desligar tudo (ex.: testar sem sensores):
+
+```cpp
+#define DIST_SENSORS_ENABLED 0
+```
+
+O limite também muda no topo do `.ino`: `#define OBSTACLE_CM 10`.
+
+---
+
 ## Como gravar
 
 ### Arduino IDE
@@ -68,8 +131,26 @@ A característica RX aceita texto. Um ou mais comandos por escrita, separados po
 | `ARM` | Habilita os motores (exige comandos neutros). O acelerador só destrava no primeiro comando de subida. |
 | `DISARM` | Corta os motores imediatamente. |
 | `STOP`, `S` ou `H` | Zera roll/pitch/vertical (sticks no centro). |
-| `?` | Devolve o estado no TX (`ARMED`, `FAILSAFE`, `BLE`, `BASE`, níveis dos 4 motores). |
+| `D` | Imprime as 6 distâncias no Monitor Serial (`(!)` = parede a menos de 10 cm). |
+| `?` | Reenvia o estado no TX (notificação compacta, veja abaixo). |
 | `roll,pitch,vertical` | Controle contínuo, cada valor em **−1.0 … +1.0**. |
+
+**Status no TX (notificação)**
+
+O firmware manda uma linha curta, que cabe no MTU padrão do BLE (20 bytes):
+
+```text
+A1F0N=F
+```
+
+| Campo | Significado |
+| --- | --- |
+| `A1` / `A0` | armado / desarmado |
+| `F1` / `F0` | em failsafe / normal |
+| `N=` | paredes a menos de 10 cm: `F` frente, `B` trás, `L` esquerda, `R` direita, `U` cima, `D` baixo; `-` = nenhuma |
+
+Ex.: `A1F0N=FL` = armado, sem failsafe, parede perto na frente e na esquerda.
+O Monitor Serial mostra a versão completa (`ARMED`, `FAILSAFE`, `BASE`, motores, `NEAR`).
 
 Significado dos eixos (igual à saída do app):
 
