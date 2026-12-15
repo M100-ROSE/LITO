@@ -90,6 +90,7 @@
       this.input.vertical = clamp(vertical || 0, -1, 1);
     }
 
+    get metersPerUnit() { return METERS_PER_UNIT; }
     get altitudeMeters() { return this.y * METERS_PER_UNIT; }
     get speedKmh() { return Math.hypot(this.vx, this.vz) * METERS_PER_UNIT * 3.6; }
     get verticalMps() { return this.vy * METERS_PER_UNIT; }

@@ -43,6 +43,8 @@ Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 - 🖱️ **Modo mouse** (automático se a câmera falhar) e **teclado** sempre disponível.
 - 🔗 **Drone real por Bluetooth (BLE)**: conecta ao ESP32, envia `roll,pitch,vertical` a ~25 Hz, arma/desarma os motores e mostra o estado do firmware.
 - 🧱 **Anti-colisão (6 direções)**: o firmware lê 6 sensores de distância e **bloqueia o movimento** para qualquer lado com parede a menos de **10 cm**; o app mostra o aviso ⚠ com a direção.
+- 🎚️ **Sensibilidade dos gestos ajustável** (0,4×–1,8×, salva no navegador) para voos mais suaves ou mais espertos.
+- 📼 **Gravador de voo**: registra altitude, velocidade e bateria a cada 200 ms, desenha o **gráfico de telemetria** ao vivo (altitude × velocidade), mostra duração/alt. máx./vel. máx./distância percorrida e **exporta o voo em CSV**.
 - 📱 Layout **responsivo**, com suporte a toque no palco.
 
 ---

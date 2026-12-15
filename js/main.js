@@ -37,7 +37,13 @@
     modeBadge: $('mode-badge'),
     cmdBadge: $('cmd-badge'),
     stageHint: $('stage-hint'),
-    toast: $('toast')
+    toast: $('toast'),
+    sensRange: $('sens-range'),
+    sensValue: $('sens-value'),
+    flightChart: $('flight-chart'),
+    recStats: $('rec-stats'),
+    btnRecExport: $('btn-rec-export'),
+    btnRecClear: $('btn-rec-clear')
   };
 
   const drone = new LitoDrone.Drone(els.scene);
@@ -75,6 +81,9 @@
     landNotice: false,
     // controles (suavizados)
     ctrl: { roll: 0, pitch: 0, vertical: 0 },
+    sens: 1,
+    // gravador de voo
+    rec: { samples: [], t0: null, lastAt: 0, lastX: 0, lastZ: 0, distancia: 0 },
     mouse: { x: 0.5, y: 0.5, inside: false, left: false, right: false },
     keys: new Set(),
     // drone real (BLE)
@@ -582,9 +591,120 @@
       vertical = kUp ? 1 : kDown ? -1 : 0;
     }
 
+    roll = clamp(roll * state.sens, -1, 1);
+    pitch = clamp(pitch * state.sens, -1, 1);
+    vertical = clamp(vertical * state.sens, -1, 1);
+
     state.ctrl.roll = lerp(state.ctrl.roll, roll, ease(dt, 10));
     state.ctrl.pitch = lerp(state.ctrl.pitch, pitch, ease(dt, 10));
     state.ctrl.vertical = lerp(state.ctrl.vertical, vertical, ease(dt, 8));
+  }
+
+  /* ------------------------------------------------------------------ */
+  /* gravador de voo + gráfico de telemetria                             */
+  /* ------------------------------------------------------------------ */
+  function recReset() {
+    state.rec = { samples: [], t0: null, lastAt: 0, lastX: drone.x, lastZ: drone.z, distancia: 0 };
+    drawFlightChart();
+    updateRecStats();
+  }
+
+  function recSample(now) {
+    const r = state.rec;
+    const voando = drone.y > 0.08;
+    if (!voando) {
+      if (r.samples.length) { r.lastX = drone.x; r.lastZ = drone.z; }
+      return;
+    }
+    if (r.t0 === null) {
+      r.t0 = now;
+      r.lastX = drone.x; r.lastZ = drone.z;
+    }
+    if (now - r.lastAt < 200) return;
+    r.lastAt = now;
+    const fator = drone.metersPerUnit || 0.1;
+    r.distancia += Math.hypot(drone.x - r.lastX, drone.z - r.lastZ) * fator;
+    r.samples.push({
+      t: (now - r.t0) / 1000,
+      alt: drone.altitudeMeters,
+      velocidade: drone.speedKmh,
+      vertical: drone.verticalMps,
+      bateria: drone.battery
+    });
+    r.lastX = drone.x; r.lastZ = drone.z;
+    if (r.samples.length > 3600) r.samples.shift();
+  }
+
+  function recStats() {
+    const s = state.rec.samples;
+    if (!s.length) return null;
+    return {
+      duracao: s[s.length - 1].t,
+      altMax: Math.max.apply(null, s.map(function (a) { return a.alt; })),
+      velMax: Math.max.apply(null, s.map(function (a) { return a.velocidade; })),
+      distancia: state.rec.distancia
+    };
+  }
+
+  function updateRecStats() {
+    const st = recStats();
+    els.recStats.textContent = !st
+      ? 'Decole para começar a gravar telemetria.'
+      : 'Tempo: ' + fmt(st.duracao, 1) + ' s · Alt. máx.: ' + fmt(st.altMax, 1) + ' m · Vel. máx.: ' +
+        fmt(st.velMax, 0) + ' km/h · Percorrido: ' + fmt(st.distancia, 1) + ' m · ' +
+        state.rec.samples.length + ' amostras';
+  }
+
+  function drawFlightChart() {
+    const canvas = els.flightChart;
+    if (!canvas) return;
+    const ctx = canvas.getContext('2d');
+    const W = canvas.width; const H = canvas.height;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = '#0a1220'; ctx.fillRect(0, 0, W, H);
+    const s = state.rec.samples;
+    ctx.font = '11px "Space Grotesk", sans-serif';
+    if (s.length < 2) {
+      ctx.fillStyle = '#93a3ba';
+      ctx.fillText('Altitude (laranja) e velocidade (ciano) aparecerão aqui durante o voo.', 12, H / 2);
+      return;
+    }
+    const tMax = Math.max(1, s[s.length - 1].t);
+    const altMax = Math.max(1, Math.max.apply(null, s.map(function (a) { return a.alt; })));
+    const velMax = Math.max(1, Math.max.apply(null, s.map(function (a) { return a.velocidade; })));
+    const linha = function (pegValor, max, cor) {
+      ctx.strokeStyle = cor; ctx.lineWidth = 2; ctx.beginPath();
+      s.forEach(function (a, i) {
+        const px = 8 + (a.t / tMax) * (W - 16);
+        const py = H - 14 - (pegValor(a) / max) * (H - 32);
+        if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+      });
+      ctx.stroke(); ctx.lineWidth = 1;
+    };
+    linha(function (a) { return a.alt; }, altMax, '#ff7a1a');
+    linha(function (a) { return a.velocidade; }, velMax, '#38d0ff');
+    ctx.fillStyle = '#ff7a1a'; ctx.fillText('alt máx ' + fmt(altMax, 1) + ' m', 10, 16);
+    ctx.fillStyle = '#38d0ff'; ctx.fillText('vel máx ' + fmt(velMax, 0) + ' km/h', 130, 16);
+    ctx.fillStyle = '#93a3ba'; ctx.fillText(fmt(tMax, 0) + ' s', W - 42, H - 4);
+  }
+
+  function exportFlightCsv() {
+    const s = state.rec.samples;
+    if (s.length < 2) { toast('Nenhum voo gravado ainda — decole um pouco primeiro.', 2800); return; }
+    const linhas = ['tempo_s;altitude_m;velocidade_kmh;vel_vertical_ms;bateria_pct'];
+    s.forEach(function (a) {
+      linhas.push([a.t.toFixed(2), a.alt.toFixed(2), a.velocidade.toFixed(2), a.vertical.toFixed(2), a.bateria.toFixed(1)].join(';'));
+    });
+    const blob = new Blob(['\ufeff' + linhas.join('\n')], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = 'lito-voo-' + new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-') + '.csv';
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 2000);
+    toast('Voo exportado em CSV (' + s.length + ' amostras).', 2800);
   }
 
   /* ------------------------------------------------------------------ */
@@ -684,6 +804,7 @@
     drone.landing = landing;
     drone.setInput(state.ctrl.roll, state.ctrl.pitch, state.ctrl.vertical);
     drone.update(dt);
+    recSample(now);
     drone.render();
     syncHint();
 
@@ -703,6 +824,8 @@
     if (state.hudAcc >= 0.08) {
       state.hudAcc = 0;
       updateHud();
+      drawFlightChart();
+      updateRecStats();
     }
 
     requestAnimationFrame(frame);
@@ -735,8 +858,37 @@
     state.lowBatWarned = false;
     state.landNotice = false;
     state.hudSig = '';
-    toast('Voo reiniciado — drone de volta ao ponto de decolagem.', 2200);
+    recReset();
+    toast('Voo reiniciado — drone de volta ao ponto de decolagem e gravação limpa.', 2200);
   });
+
+  if (els.btnRecExport) {
+    els.btnRecExport.addEventListener('click', exportFlightCsv);
+  }
+  if (els.btnRecClear) {
+    els.btnRecClear.addEventListener('click', function () {
+      recReset();
+      toast('Gravação limpa. Decole para começar uma nova.', 2200);
+    });
+  }
+
+  // sensibilidade dos gestos (persistida)
+  function applySens(v, salvar) {
+    state.sens = clamp(Number(v) || 1, 0.4, 1.8);
+    if (els.sensRange) els.sensRange.value = String(state.sens);
+    if (els.sensValue) els.sensValue.textContent = fmt(state.sens, 1).replace(',0', ',0') + '×';
+    if (salvar) {
+      try { localStorage.setItem('lito-sensibilidade', String(state.sens)); } catch (e) {}
+    }
+  }
+  if (els.sensRange) {
+    els.sensRange.addEventListener('input', function () { applySens(els.sensRange.value, true); });
+  }
+  try {
+    const sensSalva = parseFloat(localStorage.getItem('lito-sensibilidade') || '');
+    if (Number.isFinite(sensSalva)) applySens(sensSalva, false);
+    else applySens(1, false);
+  } catch (e) { applySens(state.sens, false); }
 
   els.btnSound.addEventListener('click', function () {
     audio.setEnabled(!audio.enabled);
@@ -850,6 +1002,8 @@
   /* ------------------------------------------------------------------ */
   updateModeUi();
   updateHud();
+  drawFlightChart();
+  updateRecStats();
   requestAnimationFrame(function (t) {
     state.lastFrame = t;
     requestAnimationFrame(frame);
