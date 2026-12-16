@@ -6,6 +6,8 @@
 
 Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 
+![Print do LITO: cena de voo com o drone, telemetria e o painel da câmera com o guia de gestos](prints/lito.png)
+
 ---
 
 ## 🖐️ Gestos (duas mãos)
