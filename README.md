@@ -50,6 +50,36 @@ Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 - 🎚️ **Sensibilidade dos gestos ajustável** (0,4×–1,8×, salva no navegador) para voos mais suaves ou mais espertos.
 - 📼 **Gravador de voo**: registra altitude, velocidade e bateria a cada 200 ms, desenha o **gráfico de telemetria** ao vivo (altitude × velocidade), mostra duração/alt. máx./vel. máx./distância percorrida e **exporta o voo em CSV**.
 - 📱 Layout **responsivo**, com suporte a toque no palco.
+- 🏆 **Modo Missão (treino guiado)**: 5 anéis para passar em ordem, com cronômetro, HUD de progresso e melhor tempo por dificuldade salvo no navegador (veja a seção abaixo).
+
+---
+
+## 🏆 Novidades — Modo Missão (treino guiado)
+
+O **Modo Missão** é um treino guiado dentro da própria cena de voo: 5 anéis numerados (portais) surgem no espaço e você precisa passar por eles **na ordem**. O anel atual é o portal laranja pulsando; os próximos aparecem em ciano e os concluídos ficam verdes. Um feixe até o chão, uma seta na borda da tela (quando o alvo está fora do enquadramento ou atrás de você) e a **seta do HUD** (com direção e distância em metros) ajudam a encontrar o caminho.
+
+**Como jogar**
+
+1. No card **Modo missão** (painel lateral), escolha a dificuldade e clique em **Iniciar missão**.
+2. **Decole** (gestos, mouse ou teclado — a missão usa só a posição do drone simulado, vale igual nos três modos): o cronômetro começa no primeiro momento no ar e pausa junto com a simulação (ex.: aba em segundo plano).
+3. Passe pelo **anel atual** — só ele conta; chegar perto do próximo não adianta. A cada anel, toast + barra de progresso no HUD da cena.
+4. Ao passar pelo 5º anel, aparece o banner com o **tempo total** e o **melhor tempo** da dificuldade (com selo de novo recorde quando for o caso).
+5. **Reiniciar missão** gera um novo percurso na mesma dificuldade; **Desistir** encerra. O botão **Reiniciar voo** também recomeça a missão.
+
+| Dificuldade | Anéis | Onde ficam | Raio de passagem |
+| --- | --- | --- | --- |
+| **Fácil** | 5 | Perto da pista, altitudes médias | Grande (18 un.) |
+| **Médio** | 5 | Mais espalhados e mais longe | Médio (14 un.) |
+| **Difícil** | 5 | Por todo o espaço de voo | Pequeno (10,5 un.) |
+
+O percurso é **determinístico por dificuldade + seed** (código puro em `js/missao.js`, sem DOM), e o melhor tempo de cada dificuldade fica salvo no `localStorage` (chave `lito-missao-melhores-v1`) — a leitura é segura mesmo se o dado estiver corrompido ou o armazenamento indisponível.
+
+**Testes** (Node, sem dependências):
+
+```powershell
+node --test
+# valida só a lógica da missão (js/missao.js) em tests/missao.test.mjs
+```
 
 ---
 
@@ -102,7 +132,10 @@ LITO/
 ├── js/hands.js         # MediaPipe (2 mãos), classificação de gestos e overlay
 ├── js/drone.js         # física do voo, câmera perseguidora e cena em Canvas 2D
 ├── js/audio.js         # som do motor sintetizado (WebAudio)
+├── js/missao.js        # Modo Missão: alvos determinísticos, cronômetro, melhor tempo (lógica pura)
 ├── js/main.js          # integração câmera/mouse/teclado, HUD e loop principal
+├── tests/
+│   └── missao.test.mjs # testes Node (node --test) da lógica da missão
 ├── firmware/
 │   ├── README.md       # pinagem, protocolo BLE, testes e avisos de segurança
 │   └── LITO_ESP32/
@@ -144,6 +177,7 @@ O próprio app já tem o botão **“Conectar ao drone real”**: ele pareia com
 4. **`main.js`** suaviza os sinais, aplica pouso automático quando as mãos somem e alimenta a simulação.
 5. **`drone.js`** converte `roll`, `pitch` e comando vertical em velocidades, atualiza a bateria, a câmera perseguidora e projeta a cena em perspectiva pinhole no Canvas 2D.
 6. **`audio.js`** gera o zumbido dos motores com dois osciladores que acompanham o acelerador visual (derivado da subida/descida).
+7. **`missao.js`** (Modo Missão) gera os 5 alvos por dificuldade+seed e detecta a passagem do drone pelo anel atual; o `main.js` alimenta a missão com a posição simulada a cada quadro e desenha o progresso no HUD, enquanto o `drone.js` projeta os anéis na cena.
 
 ---
 

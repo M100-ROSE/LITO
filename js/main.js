@@ -43,7 +43,27 @@
     flightChart: $('flight-chart'),
     recStats: $('rec-stats'),
     btnRecExport: $('btn-rec-export'),
-    btnRecClear: $('btn-rec-clear')
+    btnRecClear: $('btn-rec-clear'),
+    // modo missão
+    missionHud: $('mission-hud'),
+    missionTarget: $('mission-target'),
+    missionBarFill: $('mission-bar-fill'),
+    missionArrow: $('mission-arrow'),
+    missionDir: $('mission-dir'),
+    missionTime: $('mission-time'),
+    missionDist: $('mission-dist'),
+    missionDone: $('mission-done'),
+    missionDoneTitle: $('mission-done-title'),
+    missionDoneText: $('mission-done-text'),
+    btnMissionAgain: $('btn-mission-again'),
+    btnMissionClose: $('btn-mission-close'),
+    missionDifficulty: $('mission-difficulty'),
+    missionBest: $('mission-best'),
+    missionStatus: $('mission-status'),
+    btnMissionStart: $('btn-mission-start'),
+    missionActions: $('mission-actions'),
+    btnMissionRestart: $('btn-mission-restart'),
+    btnMissionQuit: $('btn-mission-quit')
   };
 
   const drone = new LitoDrone.Drone(els.scene);
@@ -101,6 +121,9 @@
       lastSend: 0
     },
     wasLanding: false,
+    // modo missão (instância de LitoMissao.createMission ou null)
+    mission: null,
+    missionSig: '',
     // diversos
     lastFrame: performance.now(),
     hudAcc: 0,
@@ -708,6 +731,184 @@
   }
 
   /* ------------------------------------------------------------------ */
+  /* modo missão (lógica pura em js/missao.js; aqui só UI + loop)       */
+  /* ------------------------------------------------------------------ */
+  function missionStorage() {
+    try { return window.localStorage; } catch (e) { return null; }
+  }
+
+  function missionLabel(diff) {
+    const d = window.LitoMissao && LitoMissao.DIFFICULTIES[LitoMissao.normalizeDifficulty(diff)];
+    return d ? d.label : String(diff || '');
+  }
+
+  function missionTimeText(seconds) {
+    return window.LitoMissao ? LitoMissao.formatTime(seconds) : fmt(seconds || 0, 1) + ' s';
+  }
+
+  function updateMissionBest() {
+    if (!els.missionBest || !window.LitoMissao) return;
+    const diff = LitoMissao.normalizeDifficulty(els.missionDifficulty ? els.missionDifficulty.value : 'medio');
+    // com missão concluída/ativa, o recorde exibido é o dela
+    const shown = state.mission && state.mission.difficulty === diff
+      ? state.mission.bestTime
+      : LitoMissao.loadBestTime(missionStorage(), diff);
+    els.missionBest.textContent = 'Melhor tempo (' + missionLabel(diff) + '): ' +
+      (shown ? missionTimeText(shown) : '—');
+  }
+
+  function newMissionSeed() {
+    return Math.floor(Math.random() * 1000000000).toString(36) + '-' + Date.now().toString(36);
+  }
+
+  function startMission(difficulty) {
+    if (!window.LitoMissao) {
+      toast('Modo missão indisponível (js/missao.js não carregou).', 3200);
+      return;
+    }
+    const diff = LitoMissao.normalizeDifficulty(
+      difficulty !== undefined ? difficulty : (els.missionDifficulty ? els.missionDifficulty.value : 'medio'));
+    state.mission = LitoMissao.createMission({
+      difficulty: diff,
+      seed: newMissionSeed(),
+      storage: missionStorage()
+    });
+    state.missionSig = '';
+    drone.setMission(state.mission.snapshot());
+    if (els.missionDone) els.missionDone.hidden = true;
+    updateMissionBest();
+    updateMissionUi(true);
+    toast('Missão (' + missionLabel(diff) + ')! Decole e passe pelo anel laranja 1/' +
+      state.mission.targets.length + ' — siga a seta no topo da cena.', 4600);
+  }
+
+  function restartMission() {
+    startMission(state.mission ? state.mission.difficulty : undefined);
+  }
+
+  function clearMission() {
+    state.mission = null;
+    state.missionSig = '';
+    drone.setMission(null);
+    if (els.missionDone) els.missionDone.hidden = true;
+    updateMissionBest();
+    updateMissionUi(true);
+  }
+
+  function abandonMission() {
+    if (!state.mission) return;
+    state.mission.abandon();
+    clearMission();
+    toast('Missão encerrada. Inicie outra quando quiser.', 2400);
+  }
+
+  function missionDirLabel(hint) {
+    let label;
+    if (!hint.ahead && Math.abs(hint.dz) >= Math.abs(hint.dx)) label = 'atrás de você';
+    else if (hint.dx > Math.abs(hint.dz)) label = 'à direita';
+    else if (hint.dx < -Math.abs(hint.dz)) label = 'à esquerda';
+    else label = 'à frente';
+    if (hint.up) label += ' · suba';
+    else if (hint.down) label += ' · desça';
+    return label;
+  }
+
+  function updateMissionUi(force) {
+    const m = state.mission;
+    const active = !!m && (m.status === 'waiting' || m.status === 'running');
+    const done = !!m && m.status === 'done';
+
+    if (els.missionHud) els.missionHud.hidden = !active;
+    if (els.missionActions) els.missionActions.hidden = !active;
+    if (els.btnMissionStart) {
+      els.btnMissionStart.disabled = active;
+      els.btnMissionStart.textContent = done ? 'Nova missão' : 'Iniciar missão';
+    }
+    if (els.missionDifficulty) els.missionDifficulty.disabled = active;
+
+    if (!m) {
+      if (els.missionStatus) els.missionStatus.textContent = 'Nenhuma missão em andamento. Escolha a dificuldade e inicie.';
+      return;
+    }
+    if (els.missionStatus) {
+      if (m.status === 'waiting') {
+        els.missionStatus.textContent = 'Missão (' + missionLabel(m.difficulty) + ') pronta — decole para o cronômetro começar. Alvo 1/' + m.targets.length + '.';
+      } else if (m.status === 'running') {
+        els.missionStatus.textContent = 'Alvo ' + (m.currentIndex + 1) + ' de ' + m.targets.length +
+          ' · ' + m.completed + ' concluído(s) — siga a seta laranja no topo da cena.';
+      } else if (done) {
+        els.missionStatus.textContent = 'Concluída em ' + missionTimeText(m.totalTime) +
+          (m.isNewBest ? ' — novo recorde!' : '') + ' Melhor tempo (' + missionLabel(m.difficulty) + '): ' +
+          (m.bestTime ? missionTimeText(m.bestTime) : '—');
+      }
+    }
+    if (!active) return;
+
+    const target = m.currentTarget();
+    if (!target) return;
+    const hint = LitoMissao.directionHint({ x: drone.x, y: drone.y, z: drone.z }, target);
+    const distM = hint.dist * (drone.metersPerUnit || 0.1);
+    const sig = [m.status, m.currentIndex, m.completed, m.elapsed.toFixed(1),
+      Math.round(hint.angleDeg), distM.toFixed(1)].join('|');
+    if (!force && sig === state.missionSig) return;
+    state.missionSig = sig;
+
+    if (els.missionTarget) {
+      els.missionTarget.textContent = (m.status === 'waiting' ? 'Alvo 1/' : 'Alvo ' + (m.currentIndex + 1) + '/') + m.targets.length;
+    }
+    if (els.missionBarFill) {
+      els.missionBarFill.style.width = (m.completed / m.targets.length * 100).toFixed(1) + '%';
+    }
+    if (els.missionTime) els.missionTime.textContent = missionTimeText(m.elapsed);
+    if (els.missionDist) els.missionDist.textContent = fmt(distM, 1) + ' m';
+    if (els.missionDir) els.missionDir.textContent = missionDirLabel(hint);
+    // ➤ aponta para a direita por padrão: -90° = à frente (↑)
+    if (els.missionArrow) els.missionArrow.style.transform = 'rotate(' + (hint.angleDeg - 90).toFixed(1) + 'deg)';
+  }
+
+  function showMissionDone() {
+    const m = state.mission;
+    if (!m) return;
+    if (els.missionDoneTitle) {
+      els.missionDoneTitle.textContent = m.isNewBest ? 'Novo recorde! 🏆' : 'Missão cumprida! 🏆';
+    }
+    if (els.missionDoneText) {
+      els.missionDoneText.textContent = 'Você passou pelos ' + m.targets.length + ' anéis em ' +
+        missionTimeText(m.totalTime) + ' (dificuldade ' + missionLabel(m.difficulty) + '). ' +
+        'Melhor tempo: ' + missionTimeText(m.bestTime) + '.';
+    }
+    if (els.missionDone) els.missionDone.hidden = false;
+    updateMissionBest();
+    updateMissionUi(true);
+    toast('Missão cumprida em ' + missionTimeText(m.totalTime) +
+      (m.isNewBest ? ' — novo recorde!' : '') , 5200);
+  }
+
+  // Chamado a cada quadro após drone.update(dt): usa só a posição simulada,
+  // valendo igual para gestos, mouse e teclado. O dt do loop já é limitado
+  // e o lastFrame é resetado ao trocar de aba, então o cronômetro pausa
+  // junto com a simulação.
+  function stepMission(dt) {
+    const m = state.mission;
+    if (!m || !window.LitoMissao) return;
+    const ev = m.update(dt, { x: drone.x, y: drone.y, z: drone.z }, {
+      started: drone.y > 0.08,
+      paused: document.hidden
+    });
+    drone.setMission(m.snapshot());
+    if (ev.started) toast('Cronômetro rodando — passe pelo anel laranja!', 2000);
+    if (ev.passed && ev.finished) {
+      showMissionDone();
+      return;
+    }
+    if (ev.passed) {
+      toast('🎯 Anel ' + (ev.index + 1) + ' concluído! Próximo: alvo ' +
+        (m.currentIndex + 1) + '/' + m.targets.length + ' — siga a seta.', 2600);
+    }
+    updateMissionUi(false);
+  }
+
+  /* ------------------------------------------------------------------ */
   /* HUD                                                                 */
   /* ------------------------------------------------------------------ */
   function fmt(v, digits) {
@@ -805,6 +1006,7 @@
     drone.setInput(state.ctrl.roll, state.ctrl.pitch, state.ctrl.vertical);
     drone.update(dt);
     recSample(now);
+    stepMission(dt);
     drone.render();
     syncHint();
 
@@ -859,7 +1061,14 @@
     state.landNotice = false;
     state.hudSig = '';
     recReset();
-    toast('Voo reiniciado — drone de volta ao ponto de decolagem e gravação limpa.', 2200);
+    // reiniciar o voo também reinicia a missão (mesma dificuldade, novo percurso)
+    const hadMission = !!state.mission;
+    const missionDiff = hadMission ? state.mission.difficulty : undefined;
+    if (els.missionDone) els.missionDone.hidden = true;
+    if (hadMission) startMission(missionDiff);
+    toast(hadMission
+      ? 'Voo reiniciado — gravação limpa e missão recomeçada (decole para valer o tempo).'
+      : 'Voo reiniciado — drone de volta ao ponto de decolagem e gravação limpa.', 2400);
   });
 
   if (els.btnRecExport) {
@@ -869,6 +1078,38 @@
     els.btnRecClear.addEventListener('click', function () {
       recReset();
       toast('Gravação limpa. Decole para começar uma nova.', 2200);
+    });
+  }
+
+  // modo missão: iniciar / reiniciar / desistir / jogar de novo
+  if (els.btnMissionStart) {
+    els.btnMissionStart.addEventListener('click', function () {
+      audio.resume();
+      startMission();
+    });
+  }
+  if (els.btnMissionRestart) {
+    els.btnMissionRestart.addEventListener('click', function () {
+      audio.resume();
+      restartMission();
+    });
+  }
+  if (els.btnMissionQuit) {
+    els.btnMissionQuit.addEventListener('click', abandonMission);
+  }
+  if (els.btnMissionAgain) {
+    els.btnMissionAgain.addEventListener('click', function () {
+      audio.resume();
+      restartMission();
+    });
+  }
+  if (els.btnMissionClose) {
+    els.btnMissionClose.addEventListener('click', clearMission);
+  }
+  if (els.missionDifficulty) {
+    els.missionDifficulty.addEventListener('change', function () {
+      updateMissionBest();
+      updateMissionUi(true);
     });
   }
 
@@ -1004,6 +1245,8 @@
   updateHud();
   drawFlightChart();
   updateRecStats();
+  updateMissionBest();
+  updateMissionUi(true);
   requestAnimationFrame(function (t) {
     state.lastFrame = t;
     requestAnimationFrame(frame);

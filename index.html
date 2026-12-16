@@ -46,6 +46,23 @@
           <div class="hud-item"><span class="hud-label">Bateria</span><span class="hud-value"><b id="hud-bat">100</b> <small>%</small></span></div>
         </div>
 
+        <div class="mission-hud" id="mission-hud" hidden>
+          <span class="mission-hud-main">🎯 <b id="mission-target">Alvo 1/5</b></span>
+          <span class="mission-bar" aria-hidden="true"><span id="mission-bar-fill"></span></span>
+          <span class="mission-arrow-wrap"><span id="mission-arrow" aria-hidden="true">➤</span><span id="mission-dir" class="mission-dir">à frente</span></span>
+          <span class="mission-hud-time">⏱ <b id="mission-time">0,0 s</b></span>
+          <span class="mission-hud-dist" id="mission-dist">—</span>
+        </div>
+
+        <div class="mission-done" id="mission-done" hidden role="status">
+          <strong id="mission-done-title">Missão cumprida! 🏆</strong>
+          <span id="mission-done-text"></span>
+          <div class="mission-done-btns">
+            <button id="btn-mission-again" class="btn primary" type="button">Voar de novo</button>
+            <button id="btn-mission-close" class="btn ghost" type="button">Fechar</button>
+          </div>
+        </div>
+
         <div id="status-chip" class="chip" data-state="solo">EM SOLO</div>
 
         <div class="cmd-badge" id="cmd-badge" hidden data-command="hover">● PAIRANDO</div>
@@ -132,6 +149,26 @@
           <button id="btn-reset" class="btn ghost" type="button">Reiniciar voo</button>
         </div>
 
+        <div class="card mission-card">
+          <h2>Modo missão</h2>
+          <p class="mission-note">Passe pelos <strong>5 anéis na ordem</strong> (o laranja pulsando é o alvo atual). O cronômetro começa na decolagem. Vale para gestos, mouse e teclado.</p>
+          <div class="sens-row mission-diff-row">
+            <label for="mission-difficulty">Dificuldade</label>
+            <select id="mission-difficulty" class="mission-select">
+              <option value="facil">Fácil — anéis grandes, perto da pista</option>
+              <option value="medio" selected>Médio — anéis menores, mais longe</option>
+              <option value="dificil">Difícil — anéis pequenos e espalhados</option>
+            </select>
+          </div>
+          <p class="mission-best" id="mission-best">Melhor tempo (médio): —</p>
+          <p class="mission-status" id="mission-status" aria-live="polite">Nenhuma missão em andamento. Escolha a dificuldade e inicie.</p>
+          <button id="btn-mission-start" class="btn primary mission-start" type="button">Iniciar missão</button>
+          <div class="btn-row mission-actions" id="mission-actions" hidden>
+            <button id="btn-mission-restart" class="btn ghost" type="button">Reiniciar missão</button>
+            <button id="btn-mission-quit" class="btn ghost danger" type="button">Desistir</button>
+          </div>
+        </div>
+
         <div class="card rec-card">
           <h2>Gravador de voo</h2>
           <canvas id="flight-chart" class="rec-chart" width="520" height="150" role="img" aria-label="Gráfico de altitude e velocidade do voo"></canvas>
@@ -152,6 +189,7 @@
 
   <script src="js/audio.js"></script>
   <script src="js/hands.js"></script>
+  <script src="js/missao.js"></script>
   <script src="js/drone.js"></script>
   <script src="js/main.js"></script>
 </body>

@@ -77,6 +77,16 @@ Abra o navegador em **http://localhost:8080**.
 4. Se o drone for para o lado “errado”, confira se a **sua mão esquerda** está aparecendo à esquerda na tela (a imagem é espelhada).
 5. Use **Reiniciar voo** para recarregar a bateria e voltar ao ponto de decolagem.
 
+## 6.1. Modo missão (treino guiado)
+
+No card **Modo missão** do painel lateral:
+
+1. Escolha a dificuldade — **Fácil** (anéis grandes, perto da pista), **Médio** ou **Difícil** (anéis pequenos e espalhados).
+2. Clique em **Iniciar missão** e **decole**: o cronômetro começa no ar e para junto com a simulação.
+3. Passe pelos **5 anéis na ordem** — o atual é o portal laranja pulsando; os próximos são ciano. Se o alvo sair da tela (ou ficar atrás de você), siga a **seta laranja** na borda da cena e a seta do HUD no topo (com distância em metros).
+4. Ao passar pelo último anel, o banner mostra seu **tempo total** e o **melhor tempo** da dificuldade (salvo no navegador).
+5. **Reiniciar missão** sorteia um novo percurso; **Desistir** encerra. Funciona igual com gestos, mouse ou teclado.
+
 ## 7. Conectar a um drone real (ESP32)
 
 Requisitos: firmware gravado ([`firmware/README.md`](firmware/README.md)), **Chrome ou Edge** e a página em `http://localhost` ou `https` — Web Bluetooth não funciona em `file://`.

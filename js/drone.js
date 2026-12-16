@@ -47,6 +47,7 @@
         });
       }
       this.propPhase = [0, 1.6, 3.2, 4.8];
+      this.mission = null; // snapshot do Modo Missão (js/missao.js), via setMission()
       this.resize();
       this.reset();
     }
@@ -88,6 +89,11 @@
       this.input.roll = clamp(roll || 0, -1, 1);
       this.input.pitch = clamp(pitch || 0, -1, 1);
       this.input.vertical = clamp(vertical || 0, -1, 1);
+    }
+
+    /** snapshot de LitoMissao (alvos/próximo/concluídos) ou null */
+    setMission(snapshot) {
+      this.mission = snapshot || null;
     }
 
     get metersPerUnit() { return METERS_PER_UNIT; }
@@ -203,8 +209,11 @@
       near.sort(function (a, b) { return (b.z - a.z); });
 
       for (let i = 0; i < far.length; i++) this.drawCloud(ctx, far[i]);
+      this.drawMission(ctx, true);
       this.drawShadow(ctx, center);
       if (center) this.drawDrone(ctx, center);
+      this.drawMission(ctx, false);
+      this.drawMissionEdgeArrow(ctx);
       for (let i = 0; i < near.length; i++) this.drawCloud(ctx, near[i]);
 
       this.drawVignette(ctx, W, H);
@@ -403,6 +412,143 @@
       ctx.beginPath();
       ctx.arc(p.x, p.y, r * 2.2, 0, Math.PI * 2);
       ctx.fill();
+    }
+
+    /* Modo Missão: anéis/portais dos alvos. beforeDrone=true desenha os
+       alvos atrás do drone (pior profundidade), false os que estão entre
+       a câmera e o drone. O alvo atual é o portal destacado (pulsando). */
+    drawMission(ctx, beforeDrone) {
+      const m = this.mission;
+      if (!m || !m.targets || !m.targets.length) return;
+      const active = m.status === 'waiting' || m.status === 'running';
+      const cur = active && m.currentTarget ? m.currentIndex : -1;
+      const droneP = this.project(this.x, this.y, this.z);
+      const droneDz = droneP ? droneP.dz : 0;
+
+      const items = [];
+      for (let i = 0; i < m.targets.length; i++) {
+        const t = m.targets[i];
+        const p = this.project(t.x, t.y, t.z);
+        if (!p) continue;
+        const behindDrone = p.dz >= droneDz;
+        if (behindDrone !== beforeDrone) continue;
+        const done = i < m.currentIndex || m.status === 'done';
+        items.push({ t: t, p: p, i: i, done: done, current: i === cur });
+      }
+      items.sort(function (a, b) { return b.p.dz - a.p.dz; });
+
+      for (let k = 0; k < items.length; k++) {
+        const it = items[k];
+        const t = it.t;
+        const p = it.p;
+        const fade = clamp(1 - p.dz / 520, 0, 1);
+        if (fade <= 0.03 && !it.current) continue;
+        const col = it.done ? '94, 230, 168' : it.current ? '255, 160, 60' : '56, 208, 255';
+        const pulse = it.current ? 1 + 0.07 * Math.sin(this.time * 4) : 1;
+        const r = Math.max(4, t.raio * p.s * pulse * (it.current ? 1 : 0.8));
+
+        // feixe até o chão + anel no chão (referência de profundidade)
+        const g = this.project(t.x, 0.08, t.z);
+        if (g) {
+          ctx.save();
+          ctx.setLineDash([4, 6]);
+          ctx.strokeStyle = 'rgba(' + col + ', ' + (it.done ? 0.1 : 0.28 * fade + 0.08).toFixed(3) + ')';
+          ctx.lineWidth = 1;
+          ctx.beginPath();
+          ctx.moveTo(p.x, p.y);
+          ctx.lineTo(g.x, g.y);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          ctx.beginPath();
+          ctx.ellipse(g.x, g.y, r, Math.max(2, r * 0.34), 0, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(' + col + ', ' + (it.done ? 0.12 : 0.4).toFixed(3) + ')';
+          ctx.stroke();
+          ctx.restore();
+        }
+
+        // portal (alvo atual) ou anel simples (próximos/concluídos)
+        ctx.save();
+        ctx.shadowColor = 'rgba(' + col + ', 0.8)';
+        ctx.shadowBlur = it.current ? 16 : 6;
+        ctx.beginPath();
+        ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+        ctx.strokeStyle = 'rgba(' + col + ', ' + (it.done ? 0.25 : it.current ? 0.95 : 0.45 * fade + 0.15).toFixed(3) + ')';
+        ctx.lineWidth = it.current ? Math.max(2, p.s * 1.1) : Math.max(1.2, p.s * 0.7);
+        ctx.stroke();
+        if (it.current) {
+          ctx.setLineDash([r * 0.42, r * 0.3]);
+          ctx.lineDashOffset = -this.time * 26;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r * 1.35, 0, Math.PI * 2);
+          ctx.strokeStyle = 'rgba(255, 200, 74, 0.75)';
+          ctx.lineWidth = Math.max(1.4, p.s * 0.7);
+          ctx.stroke();
+          ctx.setLineDash([]);
+          const glow = ctx.createRadialGradient(p.x, p.y, 1, p.x, p.y, r);
+          glow.addColorStop(0, 'rgba(255, 160, 60, 0.16)');
+          glow.addColorStop(1, 'rgba(255, 160, 60, 0)');
+          ctx.fillStyle = glow;
+          ctx.beginPath();
+          ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.shadowBlur = 0;
+
+        // número do alvo acima do anel
+        ctx.fillStyle = 'rgba(' + col + ', ' + (it.done ? 0.35 : 0.9).toFixed(2) + ')';
+        ctx.font = '700 ' + Math.max(10, Math.round(p.s * 11)) + 'px "Syne", "Space Grotesk", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(it.done ? '✓' : String(it.i + 1), p.x, p.y - r - 7);
+        ctx.textAlign = 'start';
+        ctx.restore();
+      }
+    }
+
+    /* Seta na borda da tela quando o alvo atual está fora do enquadramento
+       (ou atrás da câmera): aponta a direção em que ele está. */
+    drawMissionEdgeArrow(ctx) {
+      const m = this.mission;
+      if (!m || (m.status !== 'waiting' && m.status !== 'running') || !m.currentTarget) return;
+      const t = m.currentTarget;
+      const p = this.project(t.x, t.y, t.z);
+      const margin = 42;
+      if (p && p.x > margin && p.x < this.W - margin && p.y > margin && p.y < this.H - margin) return;
+
+      let vx;
+      let vy;
+      if (p) { vx = p.x - this.cx; vy = p.y - this.horizon; }
+      else {
+        vx = t.x - this.camX;
+        vy = -(t.y - this.camY);
+        if (t.z - this.camZ < 0) vx = -vx; // atrás da câmera: espelha a horizontal
+      }
+      const len = Math.hypot(vx, vy);
+      if (len < 0.001) { vx = 0; vy = -1; } else { vx /= len; vy /= len; }
+
+      const ex = clamp(p ? p.x : this.cx + vx * 100, margin, this.W - margin);
+      const ey = clamp(p ? p.y : this.horizon + vy * 100, margin, this.H - margin);
+      const ang = Math.atan2(vy, vx);
+
+      ctx.save();
+      ctx.translate(ex, ey);
+      ctx.rotate(ang);
+      ctx.shadowColor = 'rgba(255, 160, 60, 0.85)';
+      ctx.shadowBlur = 10;
+      ctx.fillStyle = '#ffb03a';
+      ctx.beginPath();
+      ctx.moveTo(11, 0);
+      ctx.lineTo(-7, -7);
+      ctx.lineTo(-3, 0);
+      ctx.lineTo(-7, 7);
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = 'rgba(255, 200, 120, 0.92)';
+      ctx.font = '700 10px "Syne", "Space Grotesk", sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('ALVO ' + (m.currentIndex + 1), ex, ey + (vy < 0 ? -14 : 24));
+      ctx.textAlign = 'start';
     }
 
     drawShadow(ctx, center) {
