@@ -8,6 +8,8 @@ Tudo roda 100% no navegador: **nenhuma imagem sai do seu computador**.
 
 ![Print do LITO: cena de voo com o drone, telemetria e o painel da câmera com o guia de gestos](prints/lito.png)
 
+🔗 **Demo no navegador (sem instalar nada): https://m-1000.onrender.com/demo-lito/** — ative a câmera, levante as duas mãos e veja o gesto virar comando; a página mostra a latência e o fps medidos no seu aparelho.
+
 ---
 
 ## 🖐️ Gestos (duas mãos)
